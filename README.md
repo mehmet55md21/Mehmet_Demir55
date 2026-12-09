@@ -20,7 +20,7 @@ sade bir internet radyosu uygulamasıdır.
 
 ## İndirme
 
-Windows için hazır sürüm: [en son sürüm (GitHub Release)](https://github.com/mehmet55md21/Mehmet_Demir55/releases/latest)
+Windows için hazır sürüm: [en son sürüm (doğrudan indirme)](https://github.com/mehmet55md21/Mehmet_Demir55/releases/latest/download/BasitRadyo-win64.zip)
 
 `BasitRadyo-V1.0-win64.zip` dosyasını indirip bir klasöre çıkarın ve
 `BasitRadyo.exe` dosyasını çalıştırın. Klasördeki `bin` ve `_internal`

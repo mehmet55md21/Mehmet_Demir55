@@ -35,7 +35,7 @@ jobs:
         run: |
           $mainPy = Get-Content main.py -Raw
           if ($mainPy -match 'APP_VERSION\s*=\s*"V([^"]+)"') { $version = $Matches[1] } else { $version = "1.0" }
-          $zipName = "BasitRadyo-V$version-win64.zip"
+          $zipName = "BasitRadyo-win64.zip"
           "ZIP_NAME=$zipName" | Out-File $env:GITHUB_ENV -Append -Encoding utf8
           "VERSION_DISPLAY=V$version" | Out-File $env:GITHUB_ENV -Append -Encoding utf8
           New-Item -ItemType Directory -Force -Path release_package\bin | Out-Null
