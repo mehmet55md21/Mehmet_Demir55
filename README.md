@@ -18,6 +18,15 @@ sade bir internet radyosu uygulamasıdır.
 - Ayarların `bin/profiles/settings.ini` dosyasına kalıcı kaydedilmesi
 - Radyo listesinin `bin/playlist.m3u` dosyasına kaydedilmesi
 
+## İndirme
+
+Windows için hazır sürüm: [Basit Radyo V1.0 (GitHub Release)](https://github.com/mehmet55md21/Mehmet_Demir55/releases/tag/v1.0)
+
+`BasitRadyo-V1.0-win64.zip` dosyasını indirip bir klasöre çıkarın ve
+`BasitRadyo.exe` dosyasını çalıştırın. Klasördeki `bin` ve `_internal`
+klasörlerini exe ile birlikte tutun; radyo listeniz ve ayarlarınız bu
+klasörün içinde saklanır.
+
 Ayrıntılı kullanım için proje içindeki `bin/help/help.htm` dosyasına
 bakabilirsiniz.
 
@@ -25,14 +34,14 @@ bakabilirsiniz.
 
 - Python 3
 - wxPython (`pip install wxPython`)
-- BASS x64 DLL'leri (aşağıya bakınız)
+- BASS x64 DLL'leri (`bin/bass64/` içinde yer alır)
 
-## BASS DLL kurulumu
+## BASS DLL'leri
 
-BASS kütüphaneleri lisans koşulları nedeniyle bu repoda yer almaz.
-[un4seen.com](https://www.un4seen.com/bass.html) adresindeki resmi
-siteden şu paketleri indirip içlerindeki **x64** klasörlerindeki DLL'leri
-`bin/bass64/` klasörüne kopyalayın:
+BASS DLL'leri bu repoda `bin/bass64/` altında bulunur ve derlenmiş
+sürümle birlikte gelir. Resmi kaynağı
+[un4seen.com](https://www.un4seen.com/bass.html) adresindeki BASS
+sayfasıdır; DLL'ler şu paketlerden alınmıştır:
 
 - BASS (`bass24.zip`) → `bass.dll`
 - BASS_AAC (`bass_aac24.zip`) → `bass_aac.dll`
@@ -51,7 +60,7 @@ python main.py
 ```text
 main.py               Uygulama kodu
 bin/
-  bass64/             BASS x64 DLL'leri (repoda yok, yukarıya bakınız)
+  bass64/             BASS x64 DLL'leri
   help/help.htm       Kullanım kılavuzu
   playlist.m3u        Kaydedilmiş radyolar (kişisel, repoda yok)
   profiles/settings.ini  Kalıcı ayarlar (kişisel, repoda yok)

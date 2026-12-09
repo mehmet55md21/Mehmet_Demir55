@@ -3,8 +3,10 @@ import ctypes
 import json
 import random
 import re
+import sys
 import threading
 import time
+import urllib.error
 import urllib.parse
 import urllib.request
 from datetime import datetime, timedelta
@@ -13,7 +15,10 @@ from pathlib import Path
 import wx
 import wx.adv
 
-BASE_DIR = Path(__file__).resolve().parent
+if getattr(sys, "frozen", False):
+    BASE_DIR = Path(sys.executable).resolve().parent
+else:
+    BASE_DIR = Path(__file__).resolve().parent
 BIN_DIR = BASE_DIR / "bin"
 BASS64_DIR = BIN_DIR / "bass64"
 BASS_DLL_PATH = BASS64_DIR / "bass.dll"
@@ -24,6 +29,104 @@ HELP_PATH = BIN_DIR / "help" / "help.htm"
 
 APP_NAME = "Basit Radyo"
 APP_VERSION = "V1.0"
+
+GITHUB_REPO = "mehmet55md21/Mehmet_Demir55"
+GITHUB_REPO_URL = f"https://github.com/{GITHUB_REPO}"
+
+
+def parse_version(text):
+    parts = []
+    for part in str(text).strip().lstrip("Vv").split("."):
+        digits = ""
+        for char in part:
+            if char.isdigit():
+                digits += char
+            else:
+                break
+        parts.append(int(digits) if digits else 0)
+    return tuple(parts) or (0,)
+
+
+def is_newer_version(remote_version, current_version=APP_VERSION):
+    remote = parse_version(remote_version)
+    current = parse_version(current_version)
+    length = max(len(remote), len(current))
+    remote += (0,) * (length - len(remote))
+    current += (0,) * (length - len(current))
+    return remote > current
+
+
+def _display_version(version):
+    version = str(version).strip()
+    return version if version[:1] in ("V", "v") else f"V{version}"
+
+
+def check_for_updates():
+    headers = {
+        "User-Agent": "BasitRadyo/1.0",
+        "Accept": "application/vnd.github+json",
+    }
+    errors = []
+
+    try:
+        release_url = (
+            f"https://api.github.com/repos/{GITHUB_REPO}/releases/latest"
+        )
+        request = urllib.request.Request(release_url, headers=headers)
+        with urllib.request.urlopen(request, timeout=15) as response:
+            release = json.loads(response.read().decode("utf-8", errors="replace"))
+
+        latest = _display_version(release.get("tag_name", ""))
+        url = release.get("html_url") or GITHUB_REPO_URL
+        if is_newer_version(latest):
+            return {
+                "status": "update",
+                "latest_version": latest,
+                "url": url,
+                "source": "release",
+            }
+        return {
+            "status": "current",
+            "latest_version": latest,
+            "url": url,
+            "source": "release",
+        }
+    except urllib.error.HTTPError as error:
+        if error.code != 404:
+            errors.append(f"release: HTTP {error.code}")
+    except Exception as error:
+        errors.append(f"release: {error}")
+
+    try:
+        raw_url = (
+            f"https://raw.githubusercontent.com/{GITHUB_REPO}/main/main.py"
+        )
+        request = urllib.request.Request(raw_url, headers=headers)
+        with urllib.request.urlopen(request, timeout=15) as response:
+            source_code = response.read().decode("utf-8", errors="replace")
+
+        match = re.search(r"""APP_VERSION\s*=\s*["']([^"']+)["']""", source_code)
+        if not match:
+            raise ValueError("Uzak sürüm bilgisi bulunamadı")
+
+        latest = _display_version(match.group(1))
+        if is_newer_version(latest):
+            return {
+                "status": "update",
+                "latest_version": latest,
+                "url": GITHUB_REPO_URL,
+                "source": "main",
+            }
+        return {
+            "status": "current",
+            "latest_version": latest,
+            "url": GITHUB_REPO_URL,
+            "source": "main",
+        }
+    except Exception as error:
+        errors.append(f"main: {error}")
+
+    return {"status": "error", "message": "; ".join(errors) or "Bilinmeyen hata"}
 
 SORT_CRITERIA = ("name_asc", "name_desc", "url_asc", "url_desc", "custom")
 DEFAULT_SORT_CRITERION = "name_asc"
@@ -1174,6 +1277,11 @@ class MainFrame(wx.Frame):
         self._about_dialog_open = False
         self._shortcuts_dialog_open = False
         self._last_help_opened = 0.0
+        self._update_checking = False
+        self._update_dialog = None
+        self._update_status_label = None
+        self._pending_update_result = None
+        self._update_cancelled = False
         self.volume = 100
         self.web_column_visible = [True, True, True, True]
         self.web_column_widths = [190, 140, 110, 200]
@@ -1305,6 +1413,9 @@ class MainFrame(wx.Frame):
             self.help_guide_menu_id, "Kullanım Kılavuzu...\tCtrl+Shift+F1"
         )
 
+        self.update_menu_id = wx.NewIdRef()
+        help_menu.Append(self.update_menu_id, "Güncellemeleri Denetle...")
+
         self.about_menu_id = wx.NewIdRef()
         help_menu.Append(self.about_menu_id, "Hakkında...\tF1")
 
@@ -1327,6 +1438,95 @@ class MainFrame(wx.Frame):
         self.Bind(wx.EVT_MENU, self.on_about, id=self.about_menu_id)
         self.Bind(wx.EVT_MENU, self.on_shortcuts, id=self.shortcuts_menu_id)
         self.Bind(wx.EVT_MENU, self.on_help_guide, id=self.help_guide_menu_id)
+        self.Bind(wx.EVT_MENU, self.on_check_updates, id=self.update_menu_id)
+
+    def on_check_updates(self, event=None):
+        if self._update_checking:
+            return
+
+        self._update_checking = True
+        self._pending_update_result = None
+        self._update_cancelled = False
+
+        dialog = wx.Dialog(
+            self, title="Güncelleme Denetleyicisi", size=(380, 150)
+        )
+        self._update_status_label = wx.StaticText(
+            dialog, label="Güncellemeler denetleniyor lütfen bekleyin..."
+        )
+        sizer = wx.BoxSizer(wx.VERTICAL)
+        sizer.Add(self._update_status_label, 1, wx.ALL | wx.ALIGN_CENTER, 20)
+        dialog.SetSizer(sizer)
+        self.Bind(wx.EVT_CLOSE, self._on_update_dialog_close, id=dialog.GetId())
+        self._update_dialog = dialog
+
+        threading.Thread(target=self._update_worker, daemon=True).start()
+
+        try:
+            dialog.ShowModal()
+        finally:
+            self._update_dialog = None
+            self._update_checking = False
+            try:
+                dialog.Destroy()
+            except Exception:
+                pass
+
+        if self._pending_update_result is not None and not self._update_cancelled:
+            self._show_update_result(self._pending_update_result)
+
+    def _on_update_dialog_close(self, event):
+        self._update_cancelled = True
+        event.Skip()
+
+    def _update_worker(self):
+        try:
+            result = check_for_updates()
+        except Exception as error:
+            result = {"status": "error", "message": str(error)}
+        wx.CallAfter(self._finish_update_check, result)
+
+    def _finish_update_check(self, result):
+        if self._update_cancelled:
+            self._update_checking = False
+            return
+
+        self._pending_update_result = result
+        if self._update_dialog is not None:
+            self._update_dialog.EndModal(wx.ID_OK)
+
+    def _show_update_result(self, result):
+        if result.get("status") == "error":
+            wx.MessageBox(
+                f"Güncelleme denetlenemedi:\n{result.get('message', '')}",
+                "Güncelleme Denetleyicisi",
+                wx.OK | wx.ICON_ERROR,
+                self,
+            )
+            return
+
+        latest = result.get("latest_version", "")
+        if result.get("status") == "update":
+            answer = wx.MessageBox(
+                f"Basit Radyo {latest} sürümü mevcut.\n\n"
+                f"Kullandığınız sürüm: {APP_VERSION}\n\n"
+                "Güncelleme sayfası açılsın mı?",
+                "Güncelleme Denetleyicisi",
+                wx.YES_NO | wx.ICON_INFORMATION,
+                self,
+            )
+            if answer in (wx.YES, wx.ID_YES):
+                wx.LaunchDefaultBrowser(
+                    result.get("url") or GITHUB_REPO_URL
+                )
+            return
+
+        wx.MessageBox(
+            f"Basit Radyo zaten güncel. Sürüm: {APP_VERSION}",
+            "Güncelleme Denetleyicisi",
+            wx.OK | wx.ICON_INFORMATION,
+            self,
+        )
 
     def on_help_guide(self, event=None):
         now = time.monotonic()
