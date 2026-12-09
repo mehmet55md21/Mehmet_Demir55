@@ -1,11 +1,16 @@
 import configparser
 import ctypes
 import json
+import os
 import random
 import re
+import shutil
+import subprocess
 import sys
+import tempfile
 import threading
 import time
+import zipfile
 import urllib.error
 import urllib.parse
 import urllib.request
@@ -28,7 +33,7 @@ SETTINGS_PATH = PROFILES_DIR / "settings.ini"
 HELP_PATH = BIN_DIR / "help" / "help.htm"
 
 APP_NAME = "Basit Radyo"
-APP_VERSION = "V1.1"
+APP_VERSION = "V1.1.1"
 
 GITHUB_REPO = "mehmet55md21/Mehmet_Demir55"
 GITHUB_REPO_URL = f"https://github.com/{GITHUB_REPO}"
@@ -78,17 +83,24 @@ def check_for_updates():
 
         latest = _display_version(release.get("tag_name", ""))
         url = release.get("html_url") or GITHUB_REPO_URL
+        download_url = None
+        for asset in release.get("assets", []):
+            if asset.get("name") == "BasitRadyo-win64.zip":
+                download_url = asset.get("browser_download_url")
+                break
         if is_newer_version(latest):
             return {
                 "status": "update",
                 "latest_version": latest,
                 "url": url,
+                "download_url": download_url,
                 "source": "release",
             }
         return {
             "status": "current",
             "latest_version": latest,
             "url": url,
+            "download_url": download_url,
             "source": "release",
         }
     except urllib.error.HTTPError as error:
@@ -127,6 +139,70 @@ def check_for_updates():
         errors.append(f"main: {error}")
 
     return {"status": "error", "message": "; ".join(errors) or "Bilinmeyen hata"}
+
+
+def download_update_package(url, dest_zip, progress_callback=None, cancel_event=None):
+    dest_zip = Path(dest_zip)
+    staging_dir = None
+
+    def notify(downloaded, total):
+        if progress_callback is None:
+            return
+        try:
+            progress_callback(downloaded, total)
+        except Exception:
+            pass
+
+    try:
+        if cancel_event is not None and cancel_event.is_set():
+            raise InterruptedError("cancelled")
+
+        request = urllib.request.Request(
+            url, headers={"User-Agent": "BasitRadyo/1.0"}
+        )
+        downloaded = 0
+        with urllib.request.urlopen(request, timeout=60) as response:
+            total_header = response.headers.get("Content-Length")
+            total = int(total_header) if total_header else -1
+            with dest_zip.open("wb") as output:
+                while True:
+                    if cancel_event is not None and cancel_event.is_set():
+                        raise InterruptedError("cancelled")
+                    chunk = response.read(128 * 1024)
+                    if not chunk:
+                        break
+                    output.write(chunk)
+                    downloaded += len(chunk)
+                    notify(downloaded, total)
+
+        if cancel_event is not None and cancel_event.is_set():
+            raise InterruptedError("cancelled")
+
+        if not zipfile.is_zipfile(dest_zip):
+            raise ValueError("İndirilen dosya geçerli bir ZIP paketi değil")
+
+        staging_dir = Path(tempfile.mkdtemp(prefix="BasitRadyo-update-"))
+        staging_base = staging_dir.resolve()
+        with zipfile.ZipFile(dest_zip) as archive:
+            for member in archive.infolist():
+                target = (staging_dir / member.filename).resolve()
+                if target != staging_base and staging_base not in target.parents:
+                    raise ValueError("Paket içinde geçersiz dosya yolu var")
+                archive.extract(member, staging_dir)
+
+        if not (staging_dir / "Basit_Radyo.exe").is_file():
+            raise ValueError("Paket içinde Basit_Radyo.exe bulunamadı")
+
+        return staging_dir
+    except Exception:
+        try:
+            dest_zip.unlink(missing_ok=True)
+        except Exception:
+            pass
+        if staging_dir is not None:
+            shutil.rmtree(staging_dir, ignore_errors=True)
+        raise
+
 
 SORT_CRITERIA = ("name_asc", "name_desc", "url_asc", "url_desc", "custom")
 DEFAULT_SORT_CRITERION = "name_asc"
@@ -1369,6 +1445,12 @@ class MainFrame(wx.Frame):
         self._last_help_opened = 0.0
         self._update_checking = False
         self._update_automatic = False
+        self._update_downloading = False
+        self._update_download_cancel = None
+        self._update_progress_dialog = None
+        self._update_gauge = None
+        self._pending_install = None
+        self._update_zip_path = None
         self._update_dialog = None
         self._update_status_label = None
         self._pending_update_result = None
@@ -1615,18 +1697,32 @@ class MainFrame(wx.Frame):
 
         latest = result.get("latest_version", "")
         if result.get("status") == "update":
-            answer = wx.MessageBox(
-                f"Basit Radyo {latest} sürümü mevcut.\n\n"
-                f"Kullandığınız sürüm: {APP_VERSION}\n\n"
-                "Güncelleme sayfası açılsın mı?",
-                "Güncelleme Denetleyicisi",
-                wx.YES_NO | wx.ICON_INFORMATION,
-                self,
-            )
-            if answer in (wx.YES, wx.ID_YES):
-                wx.LaunchDefaultBrowser(
-                    result.get("url") or GITHUB_REPO_URL
+            page_url = result.get("url") or GITHUB_REPO_URL
+            download_url = result.get("download_url")
+
+            if download_url:
+                answer = wx.MessageBox(
+                    f"Basit Radyo {latest} sürümü mevcut.\n\n"
+                    f"Kullandığınız sürüm: {APP_VERSION}\n\n"
+                    "Yeni sürüm şimdi indirilip üzerine kurulsun mu?\n"
+                    "Uygulama güncelleme sonrası yeniden başlayacak.",
+                    "Güncelleme Denetleyicisi",
+                    wx.YES_NO | wx.ICON_INFORMATION,
+                    self,
                 )
+                if answer in (wx.YES, wx.ID_YES):
+                    self.start_update_download(download_url, page_url)
+            else:
+                answer = wx.MessageBox(
+                    f"Basit Radyo {latest} sürümü mevcut.\n\n"
+                    f"Kullandığınız sürüm: {APP_VERSION}\n\n"
+                    "Güncelleme sayfası açılsın mı?",
+                    "Güncelleme Denetleyicisi",
+                    wx.YES_NO | wx.ICON_INFORMATION,
+                    self,
+                )
+                if answer in (wx.YES, wx.ID_YES):
+                    wx.LaunchDefaultBrowser(page_url)
             return
 
         wx.MessageBox(
@@ -1635,6 +1731,225 @@ class MainFrame(wx.Frame):
             wx.OK | wx.ICON_INFORMATION,
             self,
         )
+
+    def start_update_download(self, url, release_url=None):
+        if self._update_downloading:
+            return
+
+        self._update_downloading = True
+        cancel_event = threading.Event()
+        self._update_download_cancel = cancel_event
+        self._pending_install = None
+
+        fd, dest_zip_name = tempfile.mkstemp(
+            prefix="BasitRadyo-update-", suffix=".zip"
+        )
+        os.close(fd)
+        self._update_zip_path = Path(dest_zip_name)
+
+        dialog = wx.Dialog(
+            self, title="Güncelleme İndiriliyor", size=(420, 180)
+        )
+        label = wx.StaticText(
+            dialog, label="Yeni sürüm indiriliyor, lütfen bekleyin..."
+        )
+        self._update_gauge = wx.Gauge(dialog, range=1000)
+
+        self._update_download_cancel_button = wx.Button(dialog, label="İptal")
+        self.Bind(
+            wx.EVT_BUTTON,
+            self._cancel_update_download,
+            id=self._update_download_cancel_button.GetId(),
+        )
+        self.Bind(wx.EVT_CLOSE, self._on_update_download_close, id=dialog.GetId())
+
+        button_sizer = wx.BoxSizer(wx.HORIZONTAL)
+        button_sizer.Add(self._update_download_cancel_button, 0)
+
+        sizer = wx.BoxSizer(wx.VERTICAL)
+        sizer.Add(label, 0, wx.ALL, 16)
+        sizer.Add(self._update_gauge, 0, wx.EXPAND | wx.LEFT | wx.RIGHT, 16)
+        sizer.Add(
+            button_sizer,
+            0,
+            wx.ALIGN_RIGHT | wx.ALL,
+            16,
+        )
+        dialog.SetSizer(sizer)
+        self._update_progress_dialog = dialog
+
+        threading.Thread(
+            target=self._update_download_worker,
+            args=(url, self._update_zip_path, cancel_event),
+            daemon=True,
+        ).start()
+
+        try:
+            dialog.ShowModal()
+        finally:
+            self._update_progress_dialog = None
+            self._update_gauge = None
+            self._update_downloading = False
+            try:
+                dialog.Destroy()
+            except Exception:
+                pass
+
+        if self._pending_install is not None:
+            kind, value = self._pending_install
+            self._pending_install = None
+            if kind == "success":
+                self._install_update_and_restart(value, release_url)
+            elif kind == "error":
+                wx.MessageBox(
+                    f"Güncelleme indirilemedi:\n{value}",
+                    "Güncelleme Denetleyicisi",
+                    wx.OK | wx.ICON_ERROR,
+                    self,
+                )
+
+    def _cancel_update_download(self, event=None):
+        if self._update_download_cancel is not None:
+            self._update_download_cancel.set()
+
+    def _on_update_download_close(self, event):
+        self._cancel_update_download()
+        event.Skip()
+
+    def _update_download_worker(self, url, dest_zip, cancel_event):
+        try:
+            staging = download_update_package(
+                url,
+                dest_zip,
+                progress_callback=lambda downloaded, total: wx.CallAfter(
+                    self._on_update_download_progress, downloaded, total
+                ),
+                cancel_event=cancel_event,
+            )
+            result = ("success", staging)
+        except InterruptedError:
+            result = ("cancelled", None)
+        except Exception as error:
+            result = ("error", str(error))
+
+        wx.CallAfter(self._finish_update_download, result)
+
+    def _on_update_download_progress(self, downloaded, total):
+        if self._update_gauge is None:
+            return
+        if total and total > 0:
+            value = int(downloaded * 1000 / total)
+            self._update_gauge.SetValue(max(0, min(1000, value)))
+        else:
+            self._update_gauge.Pulse()
+
+    def _finish_update_download(self, result):
+        if self._update_progress_dialog is None:
+            return
+
+        self._pending_install = result
+        try:
+            self._update_progress_dialog.EndModal(
+                wx.ID_OK if result[0] == "success" else wx.ID_CANCEL
+            )
+        except Exception:
+            pass
+
+    def _install_update_and_restart(self, staging_path, release_url=None):
+        staging = Path(staging_path)
+
+        if not getattr(sys, "frozen", False):
+            wx.MessageBox(
+                "Otomatik güncelleme yalnızca derlenmiş sürümde çalışır.\n"
+                "Güncelleme sayfası açılacak.",
+                "Güncelleme Denetleyicisi",
+                wx.OK | wx.ICON_INFORMATION,
+                self,
+            )
+            if release_url:
+                wx.LaunchDefaultBrowser(release_url)
+            shutil.rmtree(staging, ignore_errors=True)
+            return False
+
+        install_dir = Path(sys.executable).resolve().parent
+
+        if not (staging / "Basit_Radyo.exe").is_file():
+            wx.MessageBox(
+                "Güncelleme paketi geçersiz: Basit_Radyo.exe bulunamadı.",
+                "Güncelleme Denetleyicisi",
+                wx.OK | wx.ICON_ERROR,
+                self,
+            )
+            shutil.rmtree(staging, ignore_errors=True)
+            return False
+
+        script = """$ErrorActionPreference = 'SilentlyContinue'
+$processId = __PID__
+$staging = '__STAGING__'
+$installDir = '__INSTALL__'
+$zipPath = '__ZIP__'
+while (Get-Process -Id $processId -ErrorAction SilentlyContinue) { Start-Sleep -Milliseconds 500 }
+Start-Sleep -Seconds 1
+New-Item -ItemType Directory -Force -Path (Join-Path $installDir 'bin\\bass64') | Out-Null
+New-Item -ItemType Directory -Force -Path (Join-Path $installDir 'bin\\help') | Out-Null
+$copied = $false
+for ($i = 0; $i -lt 30; $i++) {
+  try {
+    Copy-Item (Join-Path $staging 'Basit_Radyo.exe') (Join-Path $installDir 'Basit_Radyo.exe') -Force -ErrorAction Stop
+    Copy-Item (Join-Path $staging 'bin\\bass64\\*') (Join-Path $installDir 'bin\\bass64') -Recurse -Force -ErrorAction Stop
+    Copy-Item (Join-Path $staging 'bin\\help\\*') (Join-Path $installDir 'bin\\help') -Recurse -Force -ErrorAction Stop
+    $copied = $true
+    break
+  } catch { Start-Sleep -Seconds 1 }
+}
+if ($zipPath) { Remove-Item $zipPath -Force }
+Remove-Item $staging -Recurse -Force
+Remove-Item $PSCommandPath -Force
+if ($copied) { Start-Process (Join-Path $installDir 'Basit_Radyo.exe') -WorkingDirectory $installDir }
+"""
+        script = (
+            script.replace("__PID__", str(os.getpid()))
+            .replace("__STAGING__", str(staging).replace("'", "''"))
+            .replace("__INSTALL__", str(install_dir).replace("'", "''"))
+            .replace(
+                "__ZIP__",
+                str(self._update_zip_path).replace("'", "''")
+                if self._update_zip_path
+                else "",
+            )
+        )
+
+        script_path = (
+            Path(tempfile.gettempdir()) / f"BasitRadyoUpdater-{os.getpid()}.ps1"
+        )
+
+        try:
+            script_path.write_text(script, encoding="utf-8")
+            subprocess.Popen(
+                [
+                    "powershell",
+                    "-NoProfile",
+                    "-ExecutionPolicy",
+                    "Bypass",
+                    "-File",
+                    str(script_path),
+                ],
+                creationflags=subprocess.DETACHED_PROCESS
+                | subprocess.CREATE_NO_WINDOW,
+                close_fds=True,
+            )
+        except Exception as error:
+            wx.MessageBox(
+                f"Güncelleme başlatılamadı:\n{error}",
+                "Güncelleme Denetleyicisi",
+                wx.OK | wx.ICON_ERROR,
+                self,
+            )
+            shutil.rmtree(staging, ignore_errors=True)
+            return False
+
+        self.Close()
+        return True
 
     def on_help_guide(self, event=None):
         now = time.monotonic()

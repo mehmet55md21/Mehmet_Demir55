@@ -1,6 +1,6 @@
 # Basit Radyo
 
-Basit Radyo **V1.1**, sevdiğiniz radyo istasyonlarını tek bir listede
+Basit Radyo **V1.1.1**, sevdiğiniz radyo istasyonlarını tek bir listede
 toplayıp kolayca dinlemenizi sağlayan, Python ve wxPython ile geliştirilmiş
 sade bir internet radyosu uygulamasıdır.
 
@@ -17,6 +17,7 @@ sade bir internet radyosu uygulamasıdır.
 - Sistem tepsisine küçültme
 - Ayarların `bin/profiles/settings.ini` dosyasına kalıcı kaydedilmesi
 - Açılışta güncellemeleri otomatik denetleme (sessiz; kapatılabilir)
+- Yeni sürümü arka planda indirip üzerine kurarak güncelleme
 - Açılışta son çalınan radyoyu çalma (kapatılabilir)
 - Radyo listesinin `bin/playlist.m3u` dosyasına kaydedilmesi
 
