@@ -27,8 +27,8 @@ jobs:
           python -m pip install --upgrade pip
           pip install -r requirements.txt
 
-      - name: Derle (onefile)
-        run: python -m PyInstaller --noconfirm --clean --onefile --windowed --name Basit_Radyo main.py
+      - name: Derle (onedir)
+        run: python -m PyInstaller --noconfirm --clean --onedir --windowed --name Basit_Radyo --version-file version_info.txt main.py
 
       - name: Paketi hazirla
         shell: pwsh
@@ -39,7 +39,7 @@ jobs:
           "ZIP_NAME=$zipName" | Out-File $env:GITHUB_ENV -Append -Encoding utf8
           "VERSION_DISPLAY=V$version" | Out-File $env:GITHUB_ENV -Append -Encoding utf8
           New-Item -ItemType Directory -Force -Path release_package\bin | Out-Null
-          Copy-Item dist\Basit_Radyo.exe release_package\
+          Copy-Item dist\Basit_Radyo\* release_package\ -Recurse
           Copy-Item bin\bass64 release_package\bin\ -Recurse
           Copy-Item bin\help release_package\bin\ -Recurse
           Compress-Archive -Path release_package\* -DestinationPath $zipName -Force

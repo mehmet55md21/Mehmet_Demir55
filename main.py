@@ -33,7 +33,7 @@ SETTINGS_PATH = PROFILES_DIR / "settings.ini"
 HELP_PATH = BIN_DIR / "help" / "help.htm"
 
 APP_NAME = "Basit Radyo"
-APP_VERSION = "V1.1.1"
+APP_VERSION = "V1.1.2"
 
 GITHUB_REPO = "mehmet55md21/Mehmet_Demir55"
 GITHUB_REPO_URL = f"https://github.com/{GITHUB_REPO}"
@@ -1896,6 +1896,11 @@ $copied = $false
 for ($i = 0; $i -lt 30; $i++) {
   try {
     Copy-Item (Join-Path $staging 'Basit_Radyo.exe') (Join-Path $installDir 'Basit_Radyo.exe') -Force -ErrorAction Stop
+    if (Test-Path (Join-Path $staging '_internal')) {
+      $internalDir = Join-Path $installDir '_internal'
+      if (Test-Path $internalDir) { Remove-Item $internalDir -Recurse -Force }
+      Copy-Item (Join-Path $staging '_internal') $internalDir -Recurse -Force -ErrorAction Stop
+    }
     Copy-Item (Join-Path $staging 'bin\\bass64\\*') (Join-Path $installDir 'bin\\bass64') -Recurse -Force -ErrorAction Stop
     Copy-Item (Join-Path $staging 'bin\\help\\*') (Join-Path $installDir 'bin\\help') -Recurse -Force -ErrorAction Stop
     $copied = $true
@@ -1930,7 +1935,7 @@ if ($copied) { Start-Process (Join-Path $installDir 'Basit_Radyo.exe') -WorkingD
                     "powershell",
                     "-NoProfile",
                     "-ExecutionPolicy",
-                    "Bypass",
+                    "RemoteSigned",
                     "-File",
                     str(script_path),
                 ],
