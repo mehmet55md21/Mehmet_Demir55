@@ -28,7 +28,7 @@ SETTINGS_PATH = PROFILES_DIR / "settings.ini"
 HELP_PATH = BIN_DIR / "help" / "help.htm"
 
 APP_NAME = "Basit Radyo"
-APP_VERSION = "V1.0"
+APP_VERSION = "V1.1"
 
 GITHUB_REPO = "mehmet55md21/Mehmet_Demir55"
 GITHUB_REPO_URL = f"https://github.com/{GITHUB_REPO}"
@@ -557,13 +557,56 @@ class SistemTepsisiSimgesi(wx.adv.TaskBarIcon):
 
 class AyarlarDialog(wx.Dialog):
     def __init__(self, parent):
-        super().__init__(parent, title="Ayarlar", size=(500, 360))
+        super().__init__(parent, title="Ayarlar", size=(640, 360))
 
         self.category_list = wx.ListCtrl(
             self,
             style=wx.LC_REPORT | wx.LC_SINGLE_SEL | wx.LC_HRULES | wx.LC_VRULES,
         )
-        self.category_list.InsertColumn(0, "Kategori", width=420)
+        self.category_list.InsertColumn(0, "Kategori", width=165)
+        self.category_list.InsertItem(0, "Genel")
+        self.category_list.InsertItem(1, "Güncellemeler")
+
+        self.general_panel = wx.Panel(self)
+        general_sizer = wx.BoxSizer(wx.VERTICAL)
+        self.play_last_checkbox = wx.CheckBox(
+            self.general_panel,
+            label="Açılışta son çalınan radyoyu çal",
+        )
+        self.play_last_checkbox.SetValue(
+            bool(getattr(parent, "play_last_on_startup", True))
+        )
+        general_sizer.Add(self.play_last_checkbox, 0, wx.ALL, 12)
+        self.general_panel.SetSizer(general_sizer)
+
+        self.updates_panel = wx.Panel(self)
+        updates_sizer = wx.BoxSizer(wx.VERTICAL)
+        self.check_updates_checkbox = wx.CheckBox(
+            self.updates_panel,
+            label="Açılışta güncellemeleri otomatik olarak denetle",
+        )
+        self.check_updates_checkbox.SetValue(
+            bool(getattr(parent, "check_updates_on_startup", True))
+        )
+        updates_sizer.Add(self.check_updates_checkbox, 0, wx.ALL, 12)
+        self.updates_panel.SetSizer(updates_sizer)
+
+        self._category_panels = {
+            "Genel": self.general_panel,
+            "Güncellemeler": self.updates_panel,
+        }
+
+        self.right_sizer = wx.BoxSizer(wx.VERTICAL)
+        for panel in self._category_panels.values():
+            self.right_sizer.Add(panel, 1, wx.EXPAND)
+
+        left_sizer = wx.BoxSizer(wx.VERTICAL)
+        left_sizer.Add(wx.StaticText(self, label="Kategoriler:"), 0, wx.BOTTOM, 8)
+        left_sizer.Add(self.category_list, 1, wx.EXPAND)
+
+        content_sizer = wx.BoxSizer(wx.HORIZONTAL)
+        content_sizer.Add(left_sizer, 0, wx.EXPAND | wx.RIGHT, 12)
+        content_sizer.Add(self.right_sizer, 1, wx.EXPAND)
 
         self.close_id = wx.NewIdRef()
         self.close_button = wx.Button(self, self.close_id, "Kapat")
@@ -573,13 +616,7 @@ class AyarlarDialog(wx.Dialog):
         button_sizer.Add(self.close_button, 0)
 
         main_sizer = wx.BoxSizer(wx.VERTICAL)
-        main_sizer.Add(wx.StaticText(self, label="Kategoriler:"), 0, wx.ALL, 12)
-        main_sizer.Add(
-            self.category_list,
-            1,
-            wx.EXPAND | wx.LEFT | wx.RIGHT | wx.BOTTOM,
-            12,
-        )
+        main_sizer.Add(content_sizer, 1, wx.EXPAND | wx.ALL, 12)
         main_sizer.Add(
             button_sizer,
             0,
@@ -587,11 +624,64 @@ class AyarlarDialog(wx.Dialog):
             12,
         )
         self.SetSizer(main_sizer)
-        self.SetSizeHints(460, 300, -1, -1)
+        self.SetSizeHints(560, 300, -1, -1)
         self.Fit()
 
+        self.Bind(
+            wx.EVT_LIST_ITEM_SELECTED,
+            self.on_category_selected,
+            id=self.category_list.GetId(),
+        )
+        self.Bind(
+            wx.EVT_CHECKBOX,
+            self.on_check_updates_toggled,
+            id=self.check_updates_checkbox.GetId(),
+        )
+        self.Bind(
+            wx.EVT_CHECKBOX,
+            self.on_play_last_toggled,
+            id=self.play_last_checkbox.GetId(),
+        )
         self.Bind(wx.EVT_BUTTON, self.on_close, id=self.close_id)
         self.SetEscapeId(self.close_button.GetId())
+
+        self.category_list.SetItemState(
+            0,
+            wx.LIST_STATE_SELECTED | wx.LIST_STATE_FOCUSED,
+            wx.LIST_STATE_SELECTED | wx.LIST_STATE_FOCUSED,
+        )
+        self._show_category_panel("Genel")
+        self.category_list.SetFocus()
+
+    def _selected_category_name(self):
+        row = self.category_list.GetNextItem(
+            -1, wx.LIST_NEXT_ALL, wx.LIST_STATE_SELECTED
+        )
+        if row < 0:
+            return None
+        return self.category_list.GetItemText(row, 0)
+
+    def _show_category_panel(self, category_name):
+        for name, panel in self._category_panels.items():
+            panel.Show(name == category_name)
+        self.right_sizer.Layout()
+
+    def on_category_selected(self, event):
+        self._show_category_panel(self._selected_category_name())
+
+    def on_check_updates_toggled(self, event):
+        parent = self.GetParent()
+        if parent is not None and hasattr(parent, "save_settings"):
+            parent.check_updates_on_startup = (
+                self.check_updates_checkbox.GetValue()
+            )
+            parent.save_settings()
+
+    def on_play_last_toggled(self, event):
+        parent = self.GetParent()
+        if parent is not None and hasattr(parent, "save_settings"):
+            parent.play_last_on_startup = self.play_last_checkbox.GetValue()
+            parent.save_settings()
 
     def on_close(self, event):
         self.EndModal(wx.ID_CANCEL)
@@ -1278,6 +1368,7 @@ class MainFrame(wx.Frame):
         self._shortcuts_dialog_open = False
         self._last_help_opened = 0.0
         self._update_checking = False
+        self._update_automatic = False
         self._update_dialog = None
         self._update_status_label = None
         self._pending_update_result = None
@@ -1287,6 +1378,10 @@ class MainFrame(wx.Frame):
         self.web_column_widths = [190, 140, 110, 200]
         self.settings_path = SETTINGS_PATH
         self.manual_order = False
+        self.check_updates_on_startup = True
+        self.play_last_on_startup = True
+        self.last_played_name = ""
+        self.last_played_url = ""
         self.sort_criterion = DEFAULT_SORT_CRITERION
         self.sleep_timer_target = None
         self.sleep_timer = wx.Timer(self)
@@ -1440,13 +1535,18 @@ class MainFrame(wx.Frame):
         self.Bind(wx.EVT_MENU, self.on_help_guide, id=self.help_guide_menu_id)
         self.Bind(wx.EVT_MENU, self.on_check_updates, id=self.update_menu_id)
 
-    def on_check_updates(self, event=None):
+    def on_check_updates(self, event=None, automatic=False):
         if self._update_checking:
             return
 
         self._update_checking = True
+        self._update_automatic = automatic
         self._pending_update_result = None
         self._update_cancelled = False
+
+        if automatic:
+            threading.Thread(target=self._update_worker, daemon=True).start()
+            return
 
         dialog = wx.Dialog(
             self, title="Güncelleme Denetleyicisi", size=(380, 150)
@@ -1489,6 +1589,14 @@ class MainFrame(wx.Frame):
     def _finish_update_check(self, result):
         if self._update_cancelled:
             self._update_checking = False
+            self._update_automatic = False
+            return
+
+        if self._update_automatic:
+            self._update_checking = False
+            self._update_automatic = False
+            if result.get("status") == "update":
+                self._show_update_result(result)
             return
 
         self._pending_update_result = result
@@ -1700,8 +1808,12 @@ class MainFrame(wx.Frame):
 
     def edit_radio_at(self, index, radio_name, stream_url):
         radio = self.radios[index]
+        was_last_played = self._is_last_played(radio)
         radio["name"] = radio_name
         radio["url"] = stream_url
+        if was_last_played:
+            self.last_played_name = radio_name
+            self.last_played_url = stream_url
 
         if index == self.current_index and self.current_stream and self.bass:
             self.bass.BASS_StreamFree(self.current_stream)
@@ -1712,6 +1824,8 @@ class MainFrame(wx.Frame):
             self.sort_radios_by(self.sort_criterion)
         self.refresh_list()
         self.save_playlist()
+        if was_last_played:
+            self.save_settings()
         return next(i for i, item in enumerate(self.radios) if item is radio)
 
     def on_delete_radio(self, event=None):
@@ -1742,6 +1856,8 @@ class MainFrame(wx.Frame):
             self._delete_dialog_open = False
 
     def delete_radio_at(self, index):
+        was_last_played = self._is_last_played(self.radios[index])
+
         if index == self.current_index:
             if self.current_stream and self.bass:
                 self.bass.BASS_StreamFree(self.current_stream)
@@ -1753,6 +1869,10 @@ class MainFrame(wx.Frame):
         del self.radios[index]
         self.refresh_list()
         self.save_playlist()
+        if was_last_played:
+            self.last_played_name = ""
+            self.last_played_url = ""
+            self.save_settings()
         return index
 
     def on_delete_all_radios(self, event=None):
@@ -1789,8 +1909,11 @@ class MainFrame(wx.Frame):
         self.current_index = -1
 
         self.radios.clear()
+        self.last_played_name = ""
+        self.last_played_url = ""
         self.refresh_list()
         self.save_playlist()
+        self.save_settings()
 
     def _radio_sort_key(self, radio):
         if self.sort_criterion.startswith("url"):
@@ -1997,7 +2120,7 @@ class MainFrame(wx.Frame):
         if not self.settings_path.exists():
             return
 
-        parser = configparser.ConfigParser()
+        parser = configparser.ConfigParser(interpolation=None)
         try:
             parser.read(self.settings_path, encoding="utf-8")
         except (OSError, configparser.Error):
@@ -2015,6 +2138,31 @@ class MainFrame(wx.Frame):
             )
         except (TypeError, ValueError):
             pass
+
+        try:
+            self.check_updates_on_startup = parser.getboolean(
+                "Genel",
+                "check_updates_on_startup",
+                fallback=self.check_updates_on_startup,
+            )
+        except (TypeError, ValueError):
+            pass
+
+        try:
+            self.play_last_on_startup = parser.getboolean(
+                "Genel",
+                "play_last_on_startup",
+                fallback=self.play_last_on_startup,
+            )
+        except (TypeError, ValueError):
+            pass
+
+        self.last_played_name = parser.get(
+            "Genel", "last_played_name", fallback=""
+        )
+        self.last_played_url = parser.get(
+            "Genel", "last_played_url", fallback=""
+        )
 
         saved_criterion = parser.get(
             "Genel", "sort_criterion", fallback=None
@@ -2041,10 +2189,16 @@ class MainFrame(wx.Frame):
                 pass
 
     def save_settings(self):
-        parser = configparser.ConfigParser()
+        parser = configparser.ConfigParser(interpolation=None)
         parser["Genel"] = {
             "volume": str(self.volume),
             "manual_order": str(self.manual_order).lower(),
+            "check_updates_on_startup": str(
+                self.check_updates_on_startup
+            ).lower(),
+            "play_last_on_startup": str(self.play_last_on_startup).lower(),
+            "last_played_name": self.last_played_name,
+            "last_played_url": self.last_played_url,
             "sort_criterion": self.sort_criterion,
         }
         parser["WebAra"] = {
@@ -2497,6 +2651,19 @@ class MainFrame(wx.Frame):
 
         self.play_index(index)
 
+    def _is_last_played(self, radio):
+        return (
+            bool(self.last_played_url)
+            and radio["name"] == self.last_played_name
+            and radio["url"] == self.last_played_url
+        )
+
+    def _record_last_played(self, index):
+        radio = self.radios[index]
+        self.last_played_name = radio["name"]
+        self.last_played_url = radio["url"]
+        self.save_settings()
+
     def play_index(self, index):
         if self.bass is None and not self.ensure_bass():
             return
@@ -2541,8 +2708,34 @@ class MainFrame(wx.Frame):
             self.current_index = -1
             return
 
+        self._record_last_played(index)
         self.set_status(index, "Çalıyor")
         self.select_radio(index)
+
+    def play_last_radio_on_startup(self):
+        if not self.last_played_url:
+            return False
+
+        index = -1
+        for candidate, radio in enumerate(self.radios):
+            if (
+                radio["name"] == self.last_played_name
+                and radio["url"] == self.last_played_url
+            ):
+                index = candidate
+                break
+
+        if index < 0:
+            for candidate, radio in enumerate(self.radios):
+                if radio["url"] == self.last_played_url:
+                    index = candidate
+                    break
+
+        if index < 0:
+            return False
+
+        self.play_index(index)
+        return True
 
     def shutdown_bass(self):
         if self.bass is None:
@@ -2559,4 +2752,8 @@ if __name__ == "__main__":
     app = wx.App(False)
     frame = MainFrame()
     frame.Show()
+    if frame.check_updates_on_startup:
+        wx.CallLater(800, lambda: frame.on_check_updates(automatic=True))
+    if frame.play_last_on_startup:
+        wx.CallLater(1500, frame.play_last_radio_on_startup)
     app.MainLoop()
