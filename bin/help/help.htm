@@ -1,0 +1,300 @@
+<!DOCTYPE html>
+<html lang="tr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Basit Radyo — Kullanım Kılavuzu</title>
+<style>
+  body {
+    font-family: "Segoe UI", Tahoma, Verdana, sans-serif;
+    margin: 0;
+    background: #f4f6f8;
+    color: #1f2933;
+    line-height: 1.6;
+  }
+  .wrap {
+    max-width: 920px;
+    margin: 0 auto;
+    padding: 24px 20px 56px;
+  }
+  header {
+    background: #123c3c;
+    color: #ffffff;
+    border-radius: 12px;
+    padding: 28px 32px;
+    margin-bottom: 20px;
+  }
+  header h1 {
+    margin: 0 0 6px;
+    font-size: 2em;
+  }
+  header .version {
+    margin: 0;
+    color: #bfe3d8;
+  }
+  nav.toc {
+    background: #ffffff;
+    border: 1px solid #d9e2ec;
+    border-radius: 10px;
+    padding: 16px 24px;
+    margin-bottom: 20px;
+  }
+  nav.toc ul { margin: 8px 0; }
+  section {
+    background: #ffffff;
+    border: 1px solid #d9e2ec;
+    border-radius: 10px;
+    padding: 20px 28px;
+    margin-bottom: 16px;
+  }
+  h2 {
+    color: #123c3c;
+    border-bottom: 2px solid #d9e2ec;
+    padding-bottom: 6px;
+  }
+  table {
+    border-collapse: collapse;
+    width: 100%;
+    margin: 12px 0;
+  }
+  th, td {
+    border: 1px solid #cbd5e1;
+    padding: 8px 10px;
+    text-align: left;
+    vertical-align: top;
+  }
+  th { background: #eef4f7; }
+  kbd {
+    background: #1f2933;
+    color: #ffffff;
+    border-radius: 5px;
+    padding: 1px 7px;
+    font-family: Consolas, monospace;
+    font-size: 0.92em;
+    white-space: nowrap;
+  }
+  code {
+    background: #eef4f7;
+    border-radius: 4px;
+    padding: 1px 5px;
+    font-family: Consolas, monospace;
+  }
+  .note {
+    background: #fff8e1;
+    border-left: 4px solid #d9a400;
+    padding: 10px 14px;
+    margin: 12px 0;
+  }
+  footer {
+    text-align: center;
+    color: #52606d;
+    margin-top: 24px;
+  }
+</style>
+</head>
+<body>
+<div class="wrap">
+
+<header>
+  <h1>Basit Radyo</h1>
+  <p class="version">Sürüm V1.0 — Kullanım Kılavuzu</p>
+</header>
+
+<nav class="toc">
+  <strong>İçindekiler</strong>
+  <ul>
+    <li><a href="#genel">Genel Bakış</a></li>
+    <li><a href="#ekleme">Radyo Ekleme ve Liste Yönetimi</a></li>
+    <li><a href="#oynatma">Oynatma ve Ses</a></li>
+    <li><a href="#arama">Kayıtlı Radyolarda Arama</a></li>
+    <li><a href="#web">Web'de Ara (fmstream.org)</a></li>
+    <li><a href="#siralama">Sıralama ve Taşıma</a></li>
+    <li><a href="#uyku">Uyku Zamanlayıcısı</a></li>
+    <li><a href="#tepsi">Sistem Tepsisi</a></li>
+    <li><a href="#ayarlar">Ayarlar ve Dosyalar</a></li>
+    <li><a href="#kisayollar">Klavye Kısayolları</a></li>
+    <li><a href="#yardim">Yardım ve Hakkında</a></li>
+  </ul>
+</nav>
+
+<section id="genel">
+  <h2>Genel Bakış</h2>
+  <p>
+    Basit Radyo, sevdiğiniz radyo istasyonlarını tek bir listede toplayıp
+    kolayca dinlemenizi sağlayan sade bir internet radyosu uygulamasıdır.
+    Kayıtlı radyolarınız <code>bin\playlist.m3u</code> dosyasında saklanır;
+    uygulama her açılışta bu listeyi geri yükler.
+  </p>
+  <p>
+    Akış oynatma işini BASS ses kütüphanesi (<code>bin\bass64</code> klasöründeki
+    x64 DLL'ler) üstlenir. MP3, AAC, Opus, FLAC ve HLS akışları desteklenir.
+  </p>
+</section>
+
+<section id="ekleme">
+  <h2>Radyo Ekleme ve Liste Yönetimi</h2>
+  <h3>Yeni radyo ekleme</h3>
+  <p>
+    <strong>Dosya → Yeni Radyo Ekle...</strong> menüsünü ya da
+    <kbd>Ctrl+N</kbd> kısayolunu kullanın. Açılan pencerede radyonun adını ve
+    akış URL adresini girip <strong>Kaydet</strong>'e basın. Radyo listenize
+    eklenir ve <code>playlist.m3u</code> dosyasına kaydedilir.
+    <strong>İptal</strong> (veya <kbd>ESC</kbd>) değişiklik yapmadan kapatır.
+  </p>
+  <table>
+    <tr><th>İşlem</th><th>Nasıl yapılır?</th></tr>
+    <tr><td>Düzenleme</td><td>Radyo seçiliyken <kbd>F2</kbd> ya da <strong>Radyo İşlemleri → Radyoyu Düzenle...</strong> Ad ve URL önceden dolu gelir; Kaydet listeyi ve playlist dosyasını günceller.</td></tr>
+    <tr><td>Silme</td><td>Radyo seçiliyken <kbd>Delete</kbd> ya da <strong>Radyoyu Sil</strong>. Onay sorulur.</td></tr>
+    <tr><td>Tümünü silme</td><td><kbd>Shift+Delete</kbd> ya da <strong>Tüm Radyoları Sil</strong>. Onay sorulur; liste boşalıp playlist yalnızca başlık satırına döner.</td></tr>
+    <tr><td>Sağ tık menüsü</td><td>Listede sağ tıklama; Oynat/Duraklat, Yukarı Taşı ve Aşağı Taşı öğelerini içerir.</td></tr>
+  </table>
+</section>
+
+<section id="oynatma">
+  <h2>Oynatma ve Ses</h2>
+  <ul>
+    <li>Listeden bir radyo seçin ve <kbd>Boşluk</kbd> tuşuna basın: akış başlar. Tekrar <kbd>Boşluk</kbd> duraklatır, bir daha basmak kaldığı yerden devam ettirir.</li>
+    <li>Durum sütunu <strong>Çalıyor</strong> veya <strong>Duraklatıldı</strong> bilgisini gösterir.</li>
+    <li><kbd>Sağ Ok</kbd> sesi %2 açar, <kbd>Sol Ok</kbd> %2 kısar (aralık: %0–%100). Ses düzeyi kalıcıdır; yeni radyo açtığınızda da korunur.</li>
+    <li>Sağ tık menüsündeki <strong>Oynat/Duraklat</strong> öğesi de aynı işi yapar; radyo çalarken menü öğesinde "Duraklat" yazar.</li>
+  </ul>
+</section>
+
+<section id="arama">
+  <h2>Kayıtlı Radyolarda Arama</h2>
+  <p>
+    <kbd>Ctrl+F</kbd> kısayolu (ya da <strong>Radyo İşlemleri → Radyo Ara...</strong>)
+    ayrı bir arama penceresi açar. Yazmaya başladığınız anda kayıtlı radyo
+    listeniz canlı olarak filtrelenir.
+  </p>
+  <ul>
+    <li><strong>Enter:</strong> İlk eşleşen radyoyu seçer ve ana listeye döner.</li>
+    <li><strong>Temizle:</strong> Arama metnini ve filtreyi kaldırır, tam liste geri gelir.</li>
+    <li><strong>Kapat / ESC:</strong> Arama penceresini kapatır. Arama metni korunur; pencereyi tekrar açtığınızda kaldığı yerden devam edebilirsiniz.</li>
+  </ul>
+  <p>Arama yalnızca radyo adları üzerinde, büyük/küçük harfe duyarsız yapılır.</p>
+</section>
+
+<section id="web">
+  <h2>Web'de Ara (fmstream.org)</h2>
+  <p>
+    <kbd>F4</kbd> kısayolu (ya da <strong>Radyo İşlemleri → Web'de Ara...</strong>)
+    fmstream.org üzerinde istasyon araması yapar. Arama kutusuna radyo adını
+    girip <strong>Ara</strong>'ya basın (ya da Enter'a dokunun); sonuçlar aynı
+    penceredeki listede <strong>Radyo Adı, Konum, Yayın ve URL</strong>
+    sütunlarıyla görünür. Sonuç geldiğinde ilk satır seçili ve odak listede olur.
+  </p>
+  <h3>Sonuçtan radyo ekleme</h3>
+  <ul>
+    <li>Bir sonuca tıklayıp <kbd>Enter</kbd>'a basın (veya çift tıklayın).</li>
+    <li>İstasyonda <strong>birden fazla akış</strong> varsa Akış Listesi penceresi açılır; akışı seçip <strong>Ekle</strong>'ye basmak radyoyu listenize ekler.</li>
+    <li>İstasyonda <strong>tek akış</strong> varsa seçim penceresi açılmadan doğrudan eklenir.</li>
+  </ul>
+  <h3>Sütunları gösterme/gizleme</h3>
+  <p>
+    Sonuç listesinde sağ tıklayın ve <strong>Sütunlar</strong> alt menüsünden
+    sütunları işaretleyip kaldırın. Bu tercihiniz ayarlara kaydedilir.
+  </p>
+</section>
+
+<section id="siralama">
+  <h2>Sıralama ve Taşıma</h2>
+  <ul>
+    <li>Radyolar varsayılan olarak <strong>Türkçe alfabeye göre ada sıralı</strong> listelenir (ç, ğ, ı, i, ö, ş, ü doğru sıradadır).</li>
+    <li><strong>Radyoyu Taşı...</strong> (<kbd>Ctrl+M</kbd>): metin kutusuna radyonun taşınacağı sıra numarasını yazın. Etikette seçili radyonun konumu, örn. <code>1/2</code>, biçiminde gösterilir.</li>
+    <li>Sağ tık menüsündeki <strong>Yukarı Taşı / Aşağı Taşı</strong> birer adım hareket ettirir.</li>
+  </ul>
+  <p>
+    Elle taşıma yaparsanız bu sıra korunur: program yeniden açılınca liste
+    alfabetik olarak yeniden sıralanmaz; yeni radyolar listenin sonuna eklenir.
+  </p>
+</section>
+
+<section id="uyku">
+  <h2>Uyku Zamanlayıcısı</h2>
+  <p>
+    <strong>Dosya → Uyku Zamanlayıcısı...</strong> penceresinde kapanış saatini
+    <code>SS:DD</code> biçiminde girin (örneğin gece kapanması için
+    <code>23:30</code>) ve <strong>Zamanlayıcıyı Başlat</strong>'a basın.
+  </p>
+  <ul>
+    <li>Girilen saat bugün geçmişse zamanlayıcı yarın aynı saati hedefler.</li>
+    <li>Aktif zamanlayıcı ve kalan süre pencerenin üstünde gösterilir.</li>
+    <li><strong>Zamanlamayı İptal Et</strong> zamanlayıcıyı durdurur.</li>
+    <li>Süre dolduğunda uygulama kapanır (çalıyorsa akış da durur).</li>
+  </ul>
+</section>
+
+<section id="tepsi">
+  <h2>Sistem Tepsisi</h2>
+  <p>
+    <strong>Dosya → Sistem Tepsisine Küçült</strong> pencereyi gizler ve
+    sistem tepsisinde <strong>Basit Radyo</strong> simgesini gösterir;
+    radyo çalıyorsa gizliyken de çalmaya devam eder.
+  </p>
+  <p>
+    Tepsi simgesine sağ tıkladığınızda <strong>Pencereyi Geri Yükle</strong>
+    ve <strong>Çıkış</strong> öğeleri çıkar. Geri Yükle pencereyi geri getirir,
+    Çıkış uygulamayı tamamen kapatır.
+  </p>
+</section>
+
+<section id="ayarlar">
+  <h2>Ayarlar ve Dosyalar</h2>
+  <p>
+    <strong>Dosya → Ayarlar...</strong> penceresi ileride kategori bazlı
+    ayarların yer alacağı bölümdür; şu an için boş kategori listesini içerir.
+    Kalıcı ayarlar ayrıca <code>bin\profiles\settings.ini</code> dosyasına
+    kaydedilir (ses düzeyi, web sonucu sütun tercihleri ve elle sıralama durumu).
+  </p>
+  <table>
+    <tr><th>Konum</th><th>Açıklama</th></tr>
+    <tr><td><code>bin\playlist.m3u</code></td><td>Kaydedilmiş radyolarınız (ad + akış URL).</td></tr>
+    <tr><td><code>bin\profiles\settings.ini</code></td><td>Kalıcı ayarlar.</td></tr>
+    <tr><td><code>bin\bass64\</code></td><td>BASS x64 ses kütüphanesi DLL'leri (bass, bass_aac, bassopus, bassflac, basshls).</td></tr>
+    <tr><td><code>bin\help\help.htm</code></td><td>Bu kullanım kılavuzu.</td></tr>
+  </table>
+</section>
+
+<section id="kisayollar">
+  <h2>Klavye Kısayolları</h2>
+  <table>
+    <tr><th>Kısayol</th><th>İşlev</th></tr>
+    <tr><td><kbd>Ctrl+N</kbd></td><td>Yeni radyo ekle</td></tr>
+    <tr><td><kbd>Ctrl+F</kbd></td><td>Kayıtlı radyolarda ara</td></tr>
+    <tr><td><kbd>F4</kbd></td><td>Web'de ara (fmstream.org)</td></tr>
+    <tr><td><kbd>Boşluk</kbd></td><td>Seçili radyoyu oynat / duraklat</td></tr>
+    <tr><td><kbd>F2</kbd></td><td>Seçili radyoyu düzenle</td></tr>
+    <tr><td><kbd>Ctrl+M</kbd></td><td>Seçili radyoyu taşı</td></tr>
+    <tr><td><kbd>Delete</kbd></td><td>Seçili radyoyu sil</td></tr>
+    <tr><td><kbd>Shift+Delete</kbd></td><td>Tüm radyoları sil</td></tr>
+    <tr><td><kbd>Sağ Ok</kbd></td><td>Sesi aç (+2)</td></tr>
+    <tr><td><kbd>Sol Ok</kbd></td><td>Sesi kıs (−2)</td></tr>
+    <tr><td><kbd>Enter</kbd> (Arama)</td><td>İlk eşleşen radyoyu seç</td></tr>
+    <tr><td><kbd>Enter</kbd> (Web sonuçları)</td><td>Akış listesini aç (tek akışsa doğrudan ekle)</td></tr>
+    <tr><td><kbd>Enter</kbd> (Akış listesi)</td><td>Seçili akışla radyoyu ekle</td></tr>
+    <tr><td><kbd>F1</kbd></td><td>Hakkında</td></tr>
+    <tr><td><kbd>Shift+F1</kbd></td><td>Klavye kısayolları</td></tr>
+    <tr><td><kbd>Ctrl+Shift+F1</kbd></td><td>Kullanım kılavuzunu varsayılan tarayıcıda aç</td></tr>
+    <tr><td><kbd>ESC</kbd></td><td>Pencereyi kapat / işlemi iptal et</td></tr>
+  </table>
+  <p>Bu liste ayrıca <strong>Yardım → Klavye Kısayolları...</strong> penceresinde de bulunur.</p>
+</section>
+
+<section id="yardim">
+  <h2>Yardım ve Hakkında</h2>
+  <ul>
+    <li><kbd>F1</kbd>: Hakkında penceresi.</li>
+    <li><kbd>Shift+F1</kbd>: Klavye kısayolları listesi.</li>
+    <li><kbd>Ctrl+Shift+F1</kbd>: Bu kullanım kılavuzunu varsayılan tarayıcıda açar.</li>
+  </ul>
+  <p>Bu üç işlev, <strong>Yardım</strong> menüsünde de yer alır.</p>
+</section>
+
+<footer>
+  <p>Basit Radyo V1.0 — İyi dinlemeler!</p>
+</footer>
+
+</div>
+</body>
+</html>

@@ -1,0 +1,14 @@
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+
+# BASS DLL'leri (lisans nedeniyle repoda dagitilmaz; bkz. README)
+bin/bass64/
+
+# Kisisel veriler
+bin/playlist.m3u
+bin/profiles/
+Yeni Metin Belgesi.txt
+
+*.log
