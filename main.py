@@ -33,7 +33,7 @@ SETTINGS_PATH = PROFILES_DIR / "settings.ini"
 HELP_PATH = BIN_DIR / "help" / "help.htm"
 
 APP_NAME = "Basit Radyo"
-APP_VERSION = "V1.2.1"
+APP_VERSION = "V1.3.0"
 
 GITHUB_REPO = "mehmet55md21/Mehmet_Demir55"
 GITHUB_REPO_URL = f"https://github.com/{GITHUB_REPO}"
