@@ -228,6 +228,12 @@ KEYBOARD_SHORTCUTS = [
 ]
 
 BASS_ATTRIB_VOL = 2
+BASS_TAG_META = 5
+BASS_SYNC_META = 4
+BASS_CONFIG_NET_META = 71
+SYNCPROC = ctypes.CFUNCTYPE(
+    None, ctypes.c_uint32, ctypes.c_uint32, ctypes.c_void_p, ctypes.c_void_p
+)
 VOLUME_STEP = 2
 
 TURKISH_ALPHABET = "abcçdefgğhıijklmnoöprsştuüvyz"
@@ -653,6 +659,17 @@ class AyarlarDialog(wx.Dialog):
             bool(getattr(parent, "play_last_on_startup", True))
         )
         general_sizer.Add(self.play_last_checkbox, 0, wx.ALL, 12)
+
+        self.show_metadata_checkbox = wx.CheckBox(
+            self.general_panel,
+            label="Meta bilgisini başlıkta ve tepside göster",
+        )
+        self.show_metadata_checkbox.SetValue(
+            bool(getattr(parent, "show_now_playing_metadata", True))
+        )
+        general_sizer.Add(
+            self.show_metadata_checkbox, 0, wx.LEFT | wx.RIGHT | wx.BOTTOM, 12
+        )
         self.general_panel.SetSizer(general_sizer)
 
         self.updates_panel = wx.Panel(self)
@@ -718,6 +735,11 @@ class AyarlarDialog(wx.Dialog):
             self.on_play_last_toggled,
             id=self.play_last_checkbox.GetId(),
         )
+        self.Bind(
+            wx.EVT_CHECKBOX,
+            self.on_show_metadata_toggled,
+            id=self.show_metadata_checkbox.GetId(),
+        )
         self.Bind(wx.EVT_BUTTON, self.on_close, id=self.close_id)
         self.SetEscapeId(self.close_button.GetId())
 
@@ -758,6 +780,15 @@ class AyarlarDialog(wx.Dialog):
         if parent is not None and hasattr(parent, "save_settings"):
             parent.play_last_on_startup = self.play_last_checkbox.GetValue()
             parent.save_settings()
+
+    def on_show_metadata_toggled(self, event):
+        parent = self.GetParent()
+        if parent is not None and hasattr(parent, "save_settings"):
+            parent.show_now_playing_metadata = (
+                self.show_metadata_checkbox.GetValue()
+            )
+            parent.save_settings()
+            parent._update_now_playing_display()
 
     def on_close(self, event):
         self.EndModal(wx.ID_CANCEL)
@@ -1462,13 +1493,22 @@ class MainFrame(wx.Frame):
         self.manual_order = False
         self.check_updates_on_startup = True
         self.play_last_on_startup = True
+        self.show_now_playing_metadata = True
         self.last_played_name = ""
         self.last_played_url = ""
         self.sort_criterion = DEFAULT_SORT_CRITERION
         self.sleep_timer_target = None
-        self.sleep_timer = wx.Timer(self)
-        self.Bind(wx.EVT_TIMER, self.on_sleep_timer)
+        self._sleep_timer_id = wx.NewIdRef()
+        self.sleep_timer = wx.Timer(self, self._sleep_timer_id)
+        self.Bind(wx.EVT_TIMER, self.on_sleep_timer, id=self._sleep_timer_id)
+        self._metadata_timer_id = wx.NewIdRef()
+        self.metadata_timer = wx.Timer(self, self._metadata_timer_id)
+        self.Bind(
+            wx.EVT_TIMER, self._on_metadata_timer, id=self._metadata_timer_id
+        )
+        self._meta_sync_callback = None
         self.tray_icon = None
+        self._tray_icon_image = None
         self.visible_radio_indices = []
         self.search_query = ""
         self.search_shortcut_id = wx.NewIdRef()
@@ -2019,7 +2059,8 @@ if ($copied) { Start-Process (Join-Path $installDir 'Basit_Radyo.exe') -WorkingD
             wx.ART_INFORMATION, wx.ART_OTHER, wx.Size(16, 16)
         )
         if icon.IsOk():
-            self.tray_icon.SetIcon(icon, "Basit Radyo")
+            self._tray_icon_image = icon
+            self.tray_icon.SetIcon(icon, self._get_now_playing_title())
 
         self.Hide()
 
@@ -2028,6 +2069,7 @@ if ($copied) { Start-Process (Join-Path $installDir 'Basit_Radyo.exe') -WorkingD
             self.tray_icon.RemoveIcon()
             self.tray_icon.Destroy()
             self.tray_icon = None
+            self._tray_icon_image = None
 
         self.Show(True)
         self.Raise()
@@ -2146,6 +2188,7 @@ if ($copied) { Start-Process (Join-Path $installDir 'Basit_Radyo.exe') -WorkingD
         self.save_playlist()
         if was_last_played:
             self.save_settings()
+        self._update_now_playing_display()
         return next(i for i, item in enumerate(self.radios) if item is radio)
 
     def on_delete_radio(self, event=None):
@@ -2193,6 +2236,7 @@ if ($copied) { Start-Process (Join-Path $installDir 'Basit_Radyo.exe') -WorkingD
             self.last_played_name = ""
             self.last_played_url = ""
             self.save_settings()
+        self._update_now_playing_display()
         return index
 
     def on_delete_all_radios(self, event=None):
@@ -2234,6 +2278,7 @@ if ($copied) { Start-Process (Join-Path $installDir 'Basit_Radyo.exe') -WorkingD
         self.refresh_list()
         self.save_playlist()
         self.save_settings()
+        self._update_now_playing_display()
 
     def _radio_sort_key(self, radio):
         if self.sort_criterion.startswith("url"):
@@ -2477,6 +2522,15 @@ if ($copied) { Start-Process (Join-Path $installDir 'Basit_Radyo.exe') -WorkingD
         except (TypeError, ValueError):
             pass
 
+        try:
+            self.show_now_playing_metadata = parser.getboolean(
+                "Genel",
+                "show_now_playing_metadata",
+                fallback=self.show_now_playing_metadata,
+            )
+        except (TypeError, ValueError):
+            pass
+
         self.last_played_name = parser.get(
             "Genel", "last_played_name", fallback=""
         )
@@ -2517,6 +2571,9 @@ if ($copied) { Start-Process (Join-Path $installDir 'Basit_Radyo.exe') -WorkingD
                 self.check_updates_on_startup
             ).lower(),
             "play_last_on_startup": str(self.play_last_on_startup).lower(),
+            "show_now_playing_metadata": str(
+                self.show_now_playing_metadata
+            ).lower(),
             "last_played_name": self.last_played_name,
             "last_played_url": self.last_played_url,
             "sort_criterion": self.sort_criterion,
@@ -2688,7 +2745,7 @@ if ($copied) { Start-Process (Join-Path $installDir 'Basit_Radyo.exe') -WorkingD
 
         self.list_ctrl.DeleteAllItems()
         for row, radio_index in enumerate(self.visible_radio_indices):
-            self.list_ctrl.InsertItem(row, self.radios[radio_index]["name"])
+            self.list_ctrl.InsertItem(row, self._get_display_radio_name(radio_index))
             self.list_ctrl.SetItem(row, 1, self.get_radio_status_text(radio_index))
 
         if selected_radio in self.visible_radio_indices:
@@ -2931,6 +2988,18 @@ if ($copied) { Start-Process (Join-Path $installDir 'Basit_Radyo.exe') -WorkingD
             ctypes.POINTER(ctypes.c_float),
         ]
         bass.BASS_ChannelGetAttribute.restype = ctypes.c_int
+        bass.BASS_ChannelGetTags.argtypes = [ctypes.c_uint32, ctypes.c_uint32]
+        bass.BASS_ChannelGetTags.restype = ctypes.c_char_p
+        bass.BASS_ChannelSetSync.argtypes = [
+            ctypes.c_uint32,
+            ctypes.c_uint32,
+            ctypes.c_uint64,
+            ctypes.c_void_p,
+            ctypes.c_void_p,
+        ]
+        bass.BASS_ChannelSetSync.restype = ctypes.c_uint32
+        bass.BASS_SetConfig.argtypes = [ctypes.c_uint32, ctypes.c_uint32]
+        bass.BASS_SetConfig.restype = ctypes.c_uint32
 
         if not bass.BASS_Init(-1, 44100, 0, None, None):
             wx.MessageBox(
@@ -2943,6 +3012,7 @@ if ($copied) { Start-Process (Join-Path $installDir 'Basit_Radyo.exe') -WorkingD
             return False
 
         self.bass = bass
+        self.bass.BASS_SetConfig(BASS_CONFIG_NET_META, 1)
 
         for dll_path in sorted(BASS64_DIR.glob("*.dll")):
             if dll_path.name.lower() != "bass.dll":
@@ -2963,10 +3033,12 @@ if ($copied) { Start-Process (Join-Path $installDir 'Basit_Radyo.exe') -WorkingD
             if active == 3:  # BASS_ACTIVE_PAUSED: devam et
                 if self.bass.BASS_ChannelPlay(self.current_stream, False):
                     self.set_status(index, "Çalıyor")
+                    self._update_now_playing_display()
                 return
             if active in (1, 2):  # BASS_ACTIVE_PLAYING / BASS_ACTIVE_STALLED
                 if self.bass.BASS_ChannelPause(self.current_stream):
                     self.set_status(index, "Duraklatıldı")
+                    self._update_now_playing_display()
                 return
 
         self.play_index(index)
@@ -2983,6 +3055,132 @@ if ($copied) { Start-Process (Join-Path $installDir 'Basit_Radyo.exe') -WorkingD
         self.last_played_name = radio["name"]
         self.last_played_url = radio["url"]
         self.save_settings()
+
+    def _get_stream_metadata(self, stream=None):
+        if stream is None:
+            stream = self.current_stream
+        if self.bass is None or not stream:
+            return ""
+
+        try:
+            raw = self.bass.BASS_ChannelGetTags(stream, BASS_TAG_META)
+        except Exception:
+            return ""
+        if not raw:
+            return ""
+
+        try:
+            text = raw.decode("utf-8")
+        except UnicodeDecodeError:
+            text = raw.decode("cp1254", errors="replace")
+
+        match = re.search(
+            r"StreamTitle='((?:[^']|'')*)'", text, flags=re.IGNORECASE
+        )
+        if not match:
+            return ""
+        return match.group(1).replace("''", "'").strip()
+
+    def _setup_metadata_sync(self, stream):
+        if self.bass is None or not stream:
+            return
+        try:
+            callback = SYNCPROC(self._on_meta_sync)
+            self._meta_sync_callback = callback
+            self.bass.BASS_ChannelSetSync(
+                stream, BASS_SYNC_META, 0, callback, None
+            )
+        except Exception:
+            pass
+
+    def _on_meta_sync(self, handle, channel, data, user):
+        wx.CallAfter(self._update_now_playing_display)
+
+    def _get_now_playing_text(self):
+        if (
+            not self.show_now_playing_metadata
+            or self.bass is None
+            or not self.current_stream
+            or not (0 <= self.current_index < len(self.radios))
+        ):
+            return ""
+
+        active = self.bass.BASS_ChannelIsActive(self.current_stream)
+        if active == 0:
+            return ""
+
+        text = self._get_stream_metadata(self.current_stream) or self.radios[
+            self.current_index
+        ]["name"]
+        if text and active == 3:
+            text = f"{text} (Duraklatıldı)"
+        return text
+
+    def _get_display_radio_name(self, radio_index):
+        radio = self.radios[radio_index]
+        if (
+            not self.show_now_playing_metadata
+            or self.bass is None
+            or not self.current_stream
+            or radio_index != self.current_index
+        ):
+            return radio["name"]
+
+        active = self.bass.BASS_ChannelIsActive(self.current_stream)
+        if active == 0:
+            return radio["name"]
+
+        metadata = self._get_stream_metadata(self.current_stream)
+        if not metadata:
+            return radio["name"]
+
+        if active == 3:
+            return f"{metadata} (Duraklatıldı)"
+        return metadata
+
+    def _get_now_playing_title(self):
+        text = self._get_now_playing_text()
+        return f"{APP_NAME} - {text}" if text else APP_NAME
+
+    def _update_now_playing_display(self):
+        title = self._get_now_playing_title()
+        if self.GetTitle() != title:
+            self.SetTitle(title)
+
+        if self.tray_icon is not None and self._tray_icon_image is not None:
+            try:
+                self.tray_icon.SetIcon(self._tray_icon_image, title)
+            except Exception:
+                pass
+
+        for row, radio_index in enumerate(list(self.visible_radio_indices)):
+            display_name = self._get_display_radio_name(radio_index)
+            if self.list_ctrl.GetItemText(row, 0) != display_name:
+                self.list_ctrl.SetItem(row, 0, display_name)
+
+        try:
+            if (
+                self.show_now_playing_metadata
+                and self.current_stream
+                and self.bass is not None
+            ):
+                if not self.metadata_timer.IsRunning():
+                    self.metadata_timer.Start(5000)
+            elif self.metadata_timer.IsRunning():
+                self.metadata_timer.Stop()
+        except Exception:
+            pass
+
+    def _on_metadata_timer(self, event):
+        if (
+            self.bass is None
+            or not self.current_stream
+            or self.current_index < 0
+            or self.bass.BASS_ChannelIsActive(self.current_stream) == 0
+        ):
+            self.metadata_timer.Stop()
+
+        self._update_now_playing_display()
 
     def play_index(self, index):
         if self.bass is None and not self.ensure_bass():
@@ -3014,6 +3212,7 @@ if ($copied) { Start-Process (Join-Path $installDir 'Basit_Radyo.exe') -WorkingD
         self.bass.BASS_ChannelSetAttribute(
             stream, BASS_ATTRIB_VOL, self.volume / 100.0
         )
+        self._setup_metadata_sync(stream)
 
         if not self.bass.BASS_ChannelPlay(stream, True):
             wx.MessageBox(
@@ -3031,6 +3230,7 @@ if ($copied) { Start-Process (Join-Path $installDir 'Basit_Radyo.exe') -WorkingD
         self._record_last_played(index)
         self.set_status(index, "Çalıyor")
         self.select_radio(index)
+        self._update_now_playing_display()
 
     def play_last_radio_on_startup(self):
         if not self.last_played_url:
@@ -3058,6 +3258,11 @@ if ($copied) { Start-Process (Join-Path $installDir 'Basit_Radyo.exe') -WorkingD
         return True
 
     def shutdown_bass(self):
+        try:
+            if self.metadata_timer.IsRunning():
+                self.metadata_timer.Stop()
+        except Exception:
+            pass
         if self.bass is None:
             return
         if self.current_stream:
