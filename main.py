@@ -33,7 +33,7 @@ SETTINGS_PATH = PROFILES_DIR / "settings.ini"
 HELP_PATH = BIN_DIR / "help" / "help.htm"
 
 APP_NAME = "Basit Radyo"
-APP_VERSION = "V1.2.0"
+APP_VERSION = "V1.2.1"
 
 GITHUB_REPO = "mehmet55md21/Mehmet_Demir55"
 GITHUB_REPO_URL = f"https://github.com/{GITHUB_REPO}"
@@ -190,8 +190,22 @@ def download_update_package(url, dest_zip, progress_callback=None, cancel_event=
                     raise ValueError("Paket içinde geçersiz dosya yolu var")
                 archive.extract(member, staging_dir)
 
-        if not (staging_dir / "Basit_Radyo.exe").is_file():
-            raise ValueError("Paket içinde Basit_Radyo.exe bulunamadı")
+        required_items = (
+            ("Basit_Radyo.exe", staging_dir / "Basit_Radyo.exe", "file"),
+            ("_internal", staging_dir / "_internal", "directory"),
+            ("bin/bass64", staging_dir / "bin" / "bass64", "directory"),
+            ("bin/help", staging_dir / "bin" / "help", "directory"),
+        )
+        missing_items = []
+        for name, path, item_type in required_items:
+            valid = path.is_file() if item_type == "file" else path.is_dir()
+            if not valid:
+                missing_items.append(name)
+        if missing_items:
+            raise ValueError(
+                "Güncelleme paketinde gerekli dosya/klasörler eksik: "
+                + ", ".join(missing_items)
+            )
 
         return staging_dir
     except Exception:
@@ -1791,8 +1805,13 @@ class MainFrame(wx.Frame):
             self, title="Güncelleme İndiriliyor", size=(420, 180)
         )
         label = wx.StaticText(
-            dialog, label="Yeni sürüm indiriliyor, lütfen bekleyin..."
+            dialog,
+            label=(
+                "Yeni sürüm indiriliyor...\n"
+                f"Geçici dosya: {self._update_zip_path}"
+            ),
         )
+        label.Wrap(380)
         self._update_gauge = wx.Gauge(dialog, range=1000)
 
         self._update_download_cancel_button = wx.Button(dialog, label="İptal")
@@ -1912,10 +1931,22 @@ class MainFrame(wx.Frame):
             return False
 
         install_dir = Path(sys.executable).resolve().parent
+        required_items = (
+            ("Basit_Radyo.exe", staging / "Basit_Radyo.exe", "file"),
+            ("_internal", staging / "_internal", "directory"),
+            ("bin/bass64", staging / "bin" / "bass64", "directory"),
+            ("bin/help", staging / "bin" / "help", "directory"),
+        )
+        missing_items = []
+        for name, path, item_type in required_items:
+            valid = path.is_file() if item_type == "file" else path.is_dir()
+            if not valid:
+                missing_items.append(name)
 
-        if not (staging / "Basit_Radyo.exe").is_file():
+        if missing_items:
             wx.MessageBox(
-                "Güncelleme paketi geçersiz: Basit_Radyo.exe bulunamadı.",
+                "Güncelleme paketi eksik veya hatalı.\n"
+                "Bulunamayan öğeler: " + ", ".join(missing_items),
                 "Güncelleme Denetleyicisi",
                 wx.OK | wx.ICON_ERROR,
                 self,
@@ -1923,59 +1954,242 @@ class MainFrame(wx.Frame):
             shutil.rmtree(staging, ignore_errors=True)
             return False
 
-        script = """$ErrorActionPreference = 'SilentlyContinue'
-$processId = __PID__
-$staging = '__STAGING__'
-$installDir = '__INSTALL__'
-$zipPath = '__ZIP__'
-while (Get-Process -Id $processId -ErrorAction SilentlyContinue) { Start-Sleep -Milliseconds 500 }
-Start-Sleep -Seconds 1
-New-Item -ItemType Directory -Force -Path (Join-Path $installDir 'bin\\bass64') | Out-Null
-New-Item -ItemType Directory -Force -Path (Join-Path $installDir 'bin\\help') | Out-Null
-$copied = $false
-for ($i = 0; $i -lt 30; $i++) {
-  try {
-    Copy-Item (Join-Path $staging 'Basit_Radyo.exe') (Join-Path $installDir 'Basit_Radyo.exe') -Force -ErrorAction Stop
-    if (Test-Path (Join-Path $staging '_internal')) {
-      $internalDir = Join-Path $installDir '_internal'
-      if (Test-Path $internalDir) { Remove-Item $internalDir -Recurse -Force }
-      Copy-Item (Join-Path $staging '_internal') $internalDir -Recurse -Force -ErrorAction Stop
-    }
-    Copy-Item (Join-Path $staging 'bin\\bass64\\*') (Join-Path $installDir 'bin\\bass64') -Recurse -Force -ErrorAction Stop
-    Copy-Item (Join-Path $staging 'bin\\help\\*') (Join-Path $installDir 'bin\\help') -Recurse -Force -ErrorAction Stop
-    $copied = $true
-    break
-  } catch { Start-Sleep -Seconds 1 }
-}
-if ($zipPath) { Remove-Item $zipPath -Force }
-Remove-Item $staging -Recurse -Force
-Remove-Item $PSCommandPath -Force
-if ($copied) { Start-Process (Join-Path $installDir 'Basit_Radyo.exe') -WorkingDirectory $installDir }
-"""
-        script = (
-            script.replace("__PID__", str(os.getpid()))
-            .replace("__STAGING__", str(staging).replace("'", "''"))
-            .replace("__INSTALL__", str(install_dir).replace("'", "''"))
-            .replace(
-                "__ZIP__",
-                str(self._update_zip_path).replace("'", "''")
-                if self._update_zip_path
-                else "",
-            )
-        )
-
+        log_path = Path(tempfile.gettempdir()) / "BasitRadyo-guncelleme.log"
         script_path = (
             Path(tempfile.gettempdir()) / f"BasitRadyoUpdater-{os.getpid()}.ps1"
         )
 
+        script = r"""$ErrorActionPreference = 'Stop'
+$processId = __PID__
+$staging = '__STAGING__'
+$installDir = '__INSTALL__'
+$zipPath = '__ZIP__'
+$logPath = '__LOG__'
+$backupDir = Join-Path ([System.IO.Path]::GetTempPath()) ('BasitRadyo-backup-' + [guid]::NewGuid().ToString('N'))
+$targets = @('Basit_Radyo.exe', '_internal', 'bin\bass64', 'bin\help')
+$entries = @()
+$installStarted = $false
+$rollbackOk = $true
+
+function Write-UpdateLog {
+    param([string]$Message)
+    try {
+        $line = '[{0}] {1}' -f (Get-Date -Format 'yyyy-MM-dd HH:mm:ss'), $Message
+        Add-Content -LiteralPath $logPath -Value $line -Encoding UTF8
+    } catch {}
+}
+
+function Show-UpdateMessage {
+    param(
+        [string]$Message,
+        [bool]$IsError = $false
+    )
+    try {
+        Add-Type -AssemblyName System.Windows.Forms
+        $icon = [System.Windows.Forms.MessageBoxIcon]::Information
+        if ($IsError) {
+            $icon = [System.Windows.Forms.MessageBoxIcon]::Error
+        }
+        [System.Windows.Forms.MessageBox]::Show(
+            $Message,
+            'Basit Radyo - Güncelleme',
+            [System.Windows.Forms.MessageBoxButtons]::OK,
+            $icon
+        ) | Out-Null
+    } catch {
+        Write-UpdateLog ('Bildirim penceresi açılamadı: ' + $_.Exception.Message)
+    }
+}
+
+function Copy-DirectoryContents {
+    param(
+        [string]$Source,
+        [string]$Destination
+    )
+    if (-not (Test-Path -LiteralPath $Source -PathType Container)) {
+        throw ('Kaynak klasör bulunamadı: ' + $Source)
+    }
+    New-Item -ItemType Directory -Force -Path $Destination | Out-Null
+    Get-ChildItem -LiteralPath $Source -Force | ForEach-Object {
+        Copy-Item -LiteralPath $_.FullName -Destination $Destination -Recurse -Force -ErrorAction Stop
+    }
+}
+
+try {
+    New-Item -ItemType Directory -Force -Path (Split-Path -Parent $logPath) | Out-Null
+    Write-UpdateLog ('Güncelleme başladı. Kurulum klasörü: ' + $installDir)
+    Write-UpdateLog ('Paket klasörü: ' + $staging)
+
+    $deadline = (Get-Date).AddSeconds(120)
+    $runningProcess = Get-Process -Id $processId -ErrorAction SilentlyContinue
+    while ($runningProcess -and (Get-Date) -lt $deadline) {
+        Start-Sleep -Milliseconds 500
+        $runningProcess = Get-Process -Id $processId -ErrorAction SilentlyContinue
+    }
+    if ($runningProcess) {
+        throw 'Basit Radyo işlemi kapanmadı. Programı tamamen kapatıp yeniden deneyin.'
+    }
+
+    $sourceExe = Join-Path $staging 'Basit_Radyo.exe'
+    $sourceInternal = Join-Path $staging '_internal'
+    $sourceBass = Join-Path $staging 'bin\bass64'
+    $sourceHelp = Join-Path $staging 'bin\help'
+
+    if (-not (Test-Path -LiteralPath $sourceExe -PathType Leaf)) {
+        throw ('Yeni EXE bulunamadı: ' + $sourceExe)
+    }
+    if (-not (Test-Path -LiteralPath $sourceInternal -PathType Container)) {
+        throw ('Yeni _internal klasörü bulunamadı: ' + $sourceInternal)
+    }
+    if (-not (Test-Path -LiteralPath $sourceBass -PathType Container)) {
+        throw ('Yeni BASS klasörü bulunamadı: ' + $sourceBass)
+    }
+    if (-not (Test-Path -LiteralPath $sourceHelp -PathType Container)) {
+        throw ('Yeni yardım klasörü bulunamadı: ' + $sourceHelp)
+    }
+
+    New-Item -ItemType Directory -Force -Path $backupDir | Out-Null
+
+    foreach ($relative in $targets) {
+        $destination = Join-Path $installDir $relative
+        $backup = Join-Path $backupDir $relative
+        $hadOriginal = Test-Path -LiteralPath $destination
+        $entries += [pscustomobject]@{
+            Relative = $relative
+            HadOriginal = $hadOriginal
+        }
+
+        if ($hadOriginal) {
+            New-Item -ItemType Directory -Force -Path (Split-Path -Parent $backup) | Out-Null
+            if (Test-Path -LiteralPath $destination -PathType Container) {
+                Copy-DirectoryContents -Source $destination -Destination $backup
+            } else {
+                Copy-Item -LiteralPath $destination -Destination $backup -Force -ErrorAction Stop
+            }
+        }
+    }
+
+    $installStarted = $true
+    Write-UpdateLog 'Eski dosyaların yedeği alındı; yeni dosyalar kopyalanıyor.'
+
+    $destinationExe = Join-Path $installDir 'Basit_Radyo.exe'
+    Copy-Item -LiteralPath $sourceExe -Destination $destinationExe -Force -ErrorAction Stop
+
+    $destinationInternal = Join-Path $installDir '_internal'
+    if (Test-Path -LiteralPath $destinationInternal) {
+        Remove-Item -LiteralPath $destinationInternal -Recurse -Force -ErrorAction Stop
+    }
+    Copy-DirectoryContents -Source $sourceInternal -Destination $destinationInternal
+
+    $destinationBass = Join-Path $installDir 'bin\bass64'
+    if (Test-Path -LiteralPath $destinationBass) {
+        Remove-Item -LiteralPath $destinationBass -Recurse -Force -ErrorAction Stop
+    }
+    Copy-DirectoryContents -Source $sourceBass -Destination $destinationBass
+
+    $destinationHelp = Join-Path $installDir 'bin\help'
+    if (Test-Path -LiteralPath $destinationHelp) {
+        Remove-Item -LiteralPath $destinationHelp -Recurse -Force -ErrorAction Stop
+    }
+    Copy-DirectoryContents -Source $sourceHelp -Destination $destinationHelp
+
+    if (-not (Test-Path -LiteralPath $destinationExe -PathType Leaf)) {
+        throw 'Yeni EXE kurulum klasöründe bulunamadı.'
+    }
+    if (-not (Test-Path -LiteralPath $destinationInternal -PathType Container)) {
+        throw 'Yeni _internal klasörü kurulum klasöründe bulunamadı.'
+    }
+
+    Write-UpdateLog 'Dosyalar başarıyla kopyalandı.'
+    Start-Process -FilePath $destinationExe -WorkingDirectory $installDir -ErrorAction Stop
+    Write-UpdateLog 'Yeni sürüm başlatıldı.'
+
+    try {
+        Remove-Item -LiteralPath $backupDir -Recurse -Force -ErrorAction SilentlyContinue
+        Remove-Item -LiteralPath $staging -Recurse -Force -ErrorAction SilentlyContinue
+        if ($zipPath -and (Test-Path -LiteralPath $zipPath)) {
+            Remove-Item -LiteralPath $zipPath -Force -ErrorAction SilentlyContinue
+        }
+    } catch {
+        Write-UpdateLog ('Geçici dosyalar temizlenemedi: ' + $_.Exception.Message)
+    }
+
+    Show-UpdateMessage ('Güncelleme başarıyla kuruldu ve yeni sürüm başlatıldı.' + [Environment]::NewLine + 'Günlük dosyası: ' + $logPath)
+} catch {
+    $failureMessage = $_.Exception.Message
+    Write-UpdateLog ('GÜNCELLEME HATASI: ' + $failureMessage)
+
+    if ($installStarted) {
+        Write-UpdateLog 'Önceki dosyalar geri yükleniyor.'
+        foreach ($entry in $entries) {
+            $destination = Join-Path $installDir $entry.Relative
+            $backup = Join-Path $backupDir $entry.Relative
+            try {
+                if (Test-Path -LiteralPath $destination) {
+                    Remove-Item -LiteralPath $destination -Recurse -Force -ErrorAction Stop
+                }
+                if ($entry.HadOriginal) {
+                    if (-not (Test-Path -LiteralPath $backup)) {
+                        throw ('Yedek dosya bulunamadı: ' + $backup)
+                    }
+                    New-Item -ItemType Directory -Force -Path (Split-Path -Parent $destination) | Out-Null
+                    if (Test-Path -LiteralPath $backup -PathType Container) {
+                        Copy-DirectoryContents -Source $backup -Destination $destination
+                    } else {
+                        Copy-Item -LiteralPath $backup -Destination $destination -Force -ErrorAction Stop
+                    }
+                }
+            } catch {
+                $rollbackOk = $false
+                Write-UpdateLog ('GERİ YÜKLEME HATASI (' + $entry.Relative + '): ' + $_.Exception.Message)
+            }
+        }
+    }
+
+    if ($rollbackOk) {
+        $message = 'Güncelleme kurulamadı: ' + $failureMessage + [Environment]::NewLine +
+                   'Önceki dosyalar korundu veya geri yüklendi.'
+        if ($installStarted) {
+            try {
+                Remove-Item -LiteralPath $backupDir -Recurse -Force -ErrorAction SilentlyContinue
+            } catch {}
+        }
+    } else {
+        $message = 'Güncelleme kurulamadı ve eski dosyaların tümü geri yüklenemedi.' + [Environment]::NewLine +
+                   'Yedek klasör: ' + $backupDir + [Environment]::NewLine +
+                   'Hata: ' + $failureMessage
+    }
+    $message += [Environment]::NewLine + 'Ayrıntılar: ' + $logPath
+    Show-UpdateMessage -Message $message -IsError $true
+}
+
+try {
+    Remove-Item -LiteralPath $PSCommandPath -Force -ErrorAction SilentlyContinue
+} catch {}
+"""
+
+        def ps_quote(value):
+            return str(value).replace("'", "''")
+
+        script = (
+            script.replace("__PID__", str(os.getpid()))
+            .replace("__STAGING__", ps_quote(staging))
+            .replace("__INSTALL__", ps_quote(install_dir))
+            .replace(
+                "__ZIP__",
+                ps_quote(self._update_zip_path) if self._update_zip_path else "",
+            )
+            .replace("__LOG__", ps_quote(log_path))
+        )
+
         try:
-            script_path.write_text(script, encoding="utf-8")
+            script_path.write_text(script, encoding="utf-8-sig")
             subprocess.Popen(
                 [
-                    "powershell",
+                    "powershell.exe",
                     "-NoProfile",
                     "-ExecutionPolicy",
-                    "RemoteSigned",
+                    "Bypass",
                     "-File",
                     str(script_path),
                 ],
@@ -1985,12 +2199,12 @@ if ($copied) { Start-Process (Join-Path $installDir 'Basit_Radyo.exe') -WorkingD
             )
         except Exception as error:
             wx.MessageBox(
-                f"Güncelleme başlatılamadı:\n{error}",
+                f"Güncelleme işlemi başlatılamadı:\n{error}\n\n"
+                f"Günlük dosyası: {log_path}",
                 "Güncelleme Denetleyicisi",
                 wx.OK | wx.ICON_ERROR,
                 self,
             )
-            shutil.rmtree(staging, ignore_errors=True)
             return False
 
         self.Close()
