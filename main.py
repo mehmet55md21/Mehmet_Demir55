@@ -62,8 +62,17 @@ def is_newer_version(remote_version, current_version=APP_VERSION):
 
 
 def _display_version(version):
-    version = str(version).strip()
-    return version if version[:1] in ("V", "v") else f"V{version}"
+    text = str(version).strip()
+    prefix = text[:1] if text[:1] in ("V", "v") else "V"
+    number = text[1:] if text[:1] in ("V", "v") else text
+    parts = number.split(".")
+    # Son bileşen sıfırsa herkese açık gösterimde gizle: V1.3.0 -> V1.3
+    if len(parts) == 3 and parts[-1].isdigit() and int(parts[-1]) == 0:
+        parts = parts[:-1]
+    return prefix + ".".join(parts)
+
+
+APP_PUBLIC_VERSION = _display_version(APP_VERSION)
 
 
 def check_for_updates():
@@ -71,74 +80,81 @@ def check_for_updates():
         "User-Agent": "BasitRadyo/1.0",
         "Accept": "application/vnd.github+json",
     }
-    errors = []
-
     try:
+        # "latest" yerine yayın listesini tarıyoruz; paketi olmayan yeni bir
+        # Release, uygulamanın bozuk bir indirme bağlantısı açmasına neden olmasın.
         release_url = (
-            f"https://api.github.com/repos/{GITHUB_REPO}/releases/latest"
+            f"https://api.github.com/repos/{GITHUB_REPO}/releases?per_page=100"
         )
         request = urllib.request.Request(release_url, headers=headers)
         with urllib.request.urlopen(request, timeout=15) as response:
-            release = json.loads(response.read().decode("utf-8", errors="replace"))
+            releases = json.loads(response.read().decode("utf-8", errors="replace"))
 
-        latest = _display_version(release.get("tag_name", ""))
-        url = release.get("html_url") or GITHUB_REPO_URL
-        download_url = None
-        for asset in release.get("assets", []):
-            if asset.get("name") == "BasitRadyo-win64.zip":
-                download_url = asset.get("browser_download_url")
-                break
-        if is_newer_version(latest):
+        if not isinstance(releases, list):
+            raise ValueError("GitHub Release yanıtı beklenen biçimde değil.")
+
+        candidates = []
+        for release in releases:
+            if release.get("draft") or release.get("prerelease"):
+                continue
+
+            tag = str(release.get("tag_name", "")).strip()
+            if not tag:
+                continue
+
+            download_url = None
+            for asset in release.get("assets", []):
+                if asset.get("name") == "BasitRadyo-win64.zip":
+                    download_url = asset.get("browser_download_url")
+                    break
+
+            # Yalnızca gerçek kurulum paketi bulunan yayınlar kullanılabilir.
+            if not download_url:
+                continue
+
+            version_key = parse_version(tag)
+            version_key += (0,) * max(0, 3 - len(version_key))
+            published_at = str(
+                release.get("published_at") or release.get("created_at") or ""
+            )
+            candidates.append((version_key, published_at, release, download_url))
+
+        if not candidates:
             return {
-                "status": "update",
-                "latest_version": latest,
-                "url": url,
-                "download_url": download_url,
-                "source": "release",
+                "status": "error",
+                "message": (
+                    "GitHub'da indirilebilir BasitRadyo-win64.zip paketi "
+                    "bulunamadı. Yeni sürüm henüz hazır olmayabilir."
+                ),
             }
-        return {
-            "status": "current",
+
+        _, _, release, download_url = max(
+            candidates, key=lambda item: (item[0], item[1])
+        )
+        latest = _display_version(release.get("tag_name", ""))
+        page_url = release.get("html_url") or GITHUB_REPO_URL
+
+        result = {
             "latest_version": latest,
-            "url": url,
+            "url": page_url,
             "download_url": download_url,
             "source": "release",
         }
-    except urllib.error.HTTPError as error:
-        if error.code != 404:
-            errors.append(f"release: HTTP {error.code}")
-    except Exception as error:
-        errors.append(f"release: {error}")
-
-    try:
-        raw_url = (
-            f"https://raw.githubusercontent.com/{GITHUB_REPO}/main/main.py"
-        )
-        request = urllib.request.Request(raw_url, headers=headers)
-        with urllib.request.urlopen(request, timeout=15) as response:
-            source_code = response.read().decode("utf-8", errors="replace")
-
-        match = re.search(r"""APP_VERSION\s*=\s*["']([^"']+)["']""", source_code)
-        if not match:
-            raise ValueError("Uzak sürüm bilgisi bulunamadı")
-
-        latest = _display_version(match.group(1))
         if is_newer_version(latest):
-            return {
-                "status": "update",
-                "latest_version": latest,
-                "url": GITHUB_REPO_URL,
-                "source": "main",
-            }
+            return {"status": "update", **result}
+
+        return {"status": "current", **result}
+
+    except urllib.error.HTTPError as error:
         return {
-            "status": "current",
-            "latest_version": latest,
-            "url": GITHUB_REPO_URL,
-            "source": "main",
+            "status": "error",
+            "message": f"GitHub Release bilgileri alınamadı (HTTP {error.code}).",
         }
     except Exception as error:
-        errors.append(f"main: {error}")
-
-    return {"status": "error", "message": "; ".join(errors) or "Bilinmeyen hata"}
+        return {
+            "status": "error",
+            "message": f"Güncelleme denetimi başarısız: {error}",
+        }
 
 
 def download_update_package(url, dest_zip, progress_callback=None, cancel_event=None):
@@ -1378,7 +1394,7 @@ class HakkindaDialog(wx.Dialog):
         app_font.SetWeight(wx.FONTWEIGHT_BOLD)
         self.app_name_label.SetFont(app_font)
 
-        self.version_label = wx.StaticText(self, label=f"Sürüm: {APP_VERSION}")
+        self.version_label = wx.StaticText(self, label=f"Sürüm: {APP_PUBLIC_VERSION}")
 
         title_sizer = wx.BoxSizer(wx.VERTICAL)
         title_sizer.Add(self.app_name_label, 0, wx.BOTTOM, 6)
@@ -1757,7 +1773,7 @@ class MainFrame(wx.Frame):
             if download_url:
                 answer = wx.MessageBox(
                     f"Basit Radyo {latest} sürümü mevcut.\n\n"
-                    f"Kullandığınız sürüm: {APP_VERSION}\n\n"
+                    f"Kullandığınız sürüm: {APP_PUBLIC_VERSION}\n\n"
                     "Yeni sürüm şimdi indirilip üzerine kurulsun mu?\n"
                     "Uygulama güncelleme sonrası yeniden başlayacak.",
                     "Güncelleme Denetleyicisi",
@@ -1769,7 +1785,7 @@ class MainFrame(wx.Frame):
             else:
                 answer = wx.MessageBox(
                     f"Basit Radyo {latest} sürümü mevcut.\n\n"
-                    f"Kullandığınız sürüm: {APP_VERSION}\n\n"
+                    f"Kullandığınız sürüm: {APP_PUBLIC_VERSION}\n\n"
                     "Güncelleme sayfası açılsın mı?",
                     "Güncelleme Denetleyicisi",
                     wx.YES_NO | wx.ICON_INFORMATION,
@@ -1780,7 +1796,7 @@ class MainFrame(wx.Frame):
             return
 
         wx.MessageBox(
-            f"Basit Radyo zaten güncel. Sürüm: {APP_VERSION}",
+            f"Basit Radyo zaten güncel. Sürüm: {APP_PUBLIC_VERSION}",
             "Güncelleme Denetleyicisi",
             wx.OK | wx.ICON_INFORMATION,
             self,
