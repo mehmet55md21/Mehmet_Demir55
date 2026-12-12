@@ -58,8 +58,6 @@ jobs:
           $patch = [int]$parts[2]
           $appVersion = "V$version"
 
-          "APP_VERSION = '$appVersion'" | Set-Content -Path _app_version.py -Encoding utf8
-
           $versionInfo = @"
           # UTF-8
           VSVersionInfo(
