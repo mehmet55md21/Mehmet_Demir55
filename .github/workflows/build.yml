@@ -1,16 +1,15 @@
 name: Build Basit Radyo
 
 on:
-  push:
-    branches: [main]
-    paths: [main.py]
+  release:
+    types: [published]
   workflow_dispatch:
 
 permissions:
   contents: write
 
 concurrency:
-  group: basit-radyo-build-${{ github.ref }}
+  group: basit-radyo-${{ github.event.release.tag_name || github.ref }}
   cancel-in-progress: false
 
 jobs:
@@ -20,70 +19,37 @@ jobs:
       - name: Depoyu indir
         uses: actions/checkout@v4
         with:
+          ref: ${{ github.event.release.tag_name }}
+        with:
           fetch-depth: 0
 
-      - name: Surumu main.py dosyasindan oku
+      - name: Surumu main.py dosyasindan oku ve dogrula
         id: version
         shell: pwsh
         env:
-          BEFORE_SHA: ${{ github.event.before }}
+          RELEASE_TAG: ${{ github.event.release.tag_name }}
         run: |
           $currentLine = Get-Content main.py | Where-Object { $_ -match '^APP_VERSION\s*=' } | Select-Object -First 1
           if (-not $currentLine) { throw 'main.py icinde APP_VERSION satiri bulunamadi.' }
-          $currentMatch = [regex]::Match($currentLine, '^APP_VERSION\s*=\s*"V?([0-9]+(\.[0-9]+){1,2})"\s*$')
-          if (-not $currentMatch.Success) { throw 'APP_VERSION bicimi V1.0, V1.1 veya V1.0.1 olmalidir.' }
-          $version = $currentMatch.Groups[1].Value
+          $match = [regex]::Match($currentLine, '^APP_VERSION\s*=\s*"V?([0-9]+(\.[0-9]+){1,2})"\s*$')
+          if (-not $match.Success) { throw 'APP_VERSION bicimi V1.0, V1.1 veya V1.0.1 olmalidir.' }
+          $version = $match.Groups[1].Value
 
-          $oldVersion = ""
-          $beforeSha = $env:BEFORE_SHA
-          if ($beforeSha -and $beforeSha -ne ('0' * 40)) {
-            $oldContent = git show "${beforeSha}:main.py" 2>$null
-            if ($LASTEXITCODE -eq 0) {
-              $oldLine = $oldContent | Where-Object { $_ -match '^APP_VERSION\s*=' } | Select-Object -First 1
-              if ($oldLine) {
-                $oldMatch = [regex]::Match($oldLine, '^APP_VERSION\s*=\s*"V?([0-9]+(\.[0-9]+){1,2})"\s*$')
-                if ($oldMatch.Success) { $oldVersion = $oldMatch.Groups[1].Value }
-              }
+          if ($env:RELEASE_TAG) {
+            $expectedTag = "v$version"
+            $actualTag = $env:RELEASE_TAG.ToLower()
+            if ($actualTag -cne $expectedTag) {
+              throw "Etiket uyusmuyor: main.py surumu '$version' ama release etiketi '$env:RELEASE_TAG'. Beklenen etiket: $expectedTag"
             }
           }
 
-          $changed = ($oldVersion -ne $version)
-          Write-Host "Onceki surum: $oldVersion"
-          Write-Host "Su anki surum: $version"
-          Write-Host "Surum degisti mi: $changed"
-
-          "version=$version" | Out-File $env:GITHUB_OUTPUT -Append -Encoding utf8
-          "tag=v$version" | Out-File $env:GITHUB_OUTPUT -Append -Encoding utf8
-          "display=V$version" | Out-File $env:GITHUB_OUTPUT -Append -Encoding utf8
-          "changed=$($changed.ToString().ToLower())" | Out-File $env:GITHUB_OUTPUT -Append -Encoding utf8
-          "ZIP_NAME=BasitRadyo-win64.zip" | Out-File $env:GITHUB_ENV -Append -Encoding utf8
-
-      - name: Python kur
-        if: steps.version.outputs.changed == 'true'
-        uses: actions/setup-python@v5
-        with:
-          python-version: "3.13"
-          cache: pip
-
-      - name: Bagimliliklari kur
-        if: steps.version.outputs.changed == 'true'
-        run: |
-          python -m pip install --upgrade pip
-          pip install -r requirements.txt
-
-      - name: version_info.txt uret (CI)
-        if: steps.version.outputs.changed == 'true'
-        shell: pwsh
-        env:
-          VERSION_VALUE: ${{ steps.version.outputs.version }}
-        run: |
-          $parts = $env:VERSION_VALUE.Split('.')
+          $parts = $version.Split('.')
           $major = [int]$parts[0]
           $minor = [int]$parts[1]
           $patch = 0
           if ($parts.Count -eq 3) { $patch = [int]$parts[2] }
           $fileVersion = "$major.$minor.$patch"
-          $version = $env:VERSION_VALUE
+
           $versionInfo = @"
           # UTF-8
           VSVersionInfo(
@@ -121,12 +87,25 @@ jobs:
           "@
           $versionInfo | Set-Content -Path version_info.txt -Encoding utf8
 
+          "version=$version" | Out-File $env:GITHUB_OUTPUT -Append -Encoding utf8
+          "display=V$version" | Out-File $env:GITHUB_OUTPUT -Append -Encoding utf8
+          "ZIP_NAME=BasitRadyo-win64.zip" | Out-File $env:GITHUB_ENV -Append -Encoding utf8
+
+      - name: Python kur
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+          cache: pip
+
+      - name: Bagimliliklari kur
+        run: |
+          python -m pip install --upgrade pip
+          pip install -r requirements.txt
+
       - name: Tek dosya EXE derle
-        if: steps.version.outputs.changed == 'true'
         run: python -m PyInstaller --noconfirm --clean --onefile --windowed --name Basit_Radyo --version-file version_info.txt main.py
 
       - name: ZIP paketini hazirla
-        if: steps.version.outputs.changed == 'true'
         shell: pwsh
         run: |
           New-Item -ItemType Directory -Force -Path release_package\bin | Out-Null
@@ -137,7 +116,6 @@ jobs:
           if (-not (Test-Path BasitRadyo-win64.zip)) { throw 'ZIP paketi olusturulamadi.' }
 
       - name: Artifact yukle
-        if: steps.version.outputs.changed == 'true'
         uses: actions/upload-artifact@v4
         with:
           name: BasitRadyo-win64
@@ -145,12 +123,11 @@ jobs:
           if-no-files-found: error
 
       - name: Release olustur veya guncelle
-        if: steps.version.outputs.changed == 'true'
+        if: github.event_name == 'release'
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: ${{ steps.version.outputs.tag }}
+          tag_name: ${{ github.event.release.tag_name }}
           name: Basit Radyo ${{ steps.version.outputs.display }}
           files: BasitRadyo-win64.zip
           overwrite_files: true
           fail_on_unmatched_files: true
-          generate_release_notes: true
