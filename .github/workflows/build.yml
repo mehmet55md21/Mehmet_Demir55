@@ -1,20 +1,27 @@
 name: Build Basit Radyo
 
 on:
-  workflow_dispatch:
   push:
     tags:
       - "v*"
+  release:
+    types: [published]
 
 permissions:
   contents: write
+
+concurrency:
+  group: build-release-${{ github.ref_name }}
+  cancel-in-progress: true
 
 jobs:
   build:
     runs-on: windows-latest
     steps:
-      - name: Checkout
+      - name: Depoyu indir
         uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.release.tag_name || github.ref }}
 
       - name: Python kur
         uses: actions/setup-python@v5
@@ -27,35 +34,69 @@ jobs:
           python -m pip install --upgrade pip
           pip install -r requirements.txt
 
-      - name: Surum bilgisini hazirla
+      - name: Surum dosyalarini etiketten olustur
         shell: pwsh
         run: |
-          $mainPy = Get-Content main.py -Raw
-          if ($mainPy -match 'APP_VERSION\s*=\s*"V(\d+\.\d+\.\d+)"') {
-            $version = $Matches[1]
-          } else {
-            throw "APP_VERSION, V1.3.0 biçiminde üç bileşenli olmalıdır."
+          $tag = "${{ github.event.release.tag_name || github.ref_name }}"
+          $match = [regex]::Match($tag, '^v(?<major>0|[1-9]\d*)\.(?<minor>0|[1-9]\d*)\.(?<patch>0|[1-9]\d*)$')
+          if (-not $match.Success) {
+            throw "Gecersiz surum etiketi: $tag. Beklenen bicim: v1.2.3"
           }
 
-          $publicVersion = $version
-          if ($publicVersion -match '^\d+\.\d+\.0$') {
-            $publicVersion = $publicVersion -replace '\.0$', ''
-          }
-          $releaseTag = "v$publicVersion"
+          $major = [int]$match.Groups['major'].Value
+          $minor = [int]$match.Groups['minor'].Value
+          $patch = [int]$match.Groups['patch'].Value
+          $version = "$major.$minor.$patch"
+          $appVersion = "V$version"
 
-          if ($env:GITHUB_REF_TYPE -eq "tag" -and $env:GITHUB_REF_NAME -ne $releaseTag) {
-            throw "Etiket sürümü ($env:GITHUB_REF_NAME), main.py sürümüyle eşleşmiyor. Beklenen: $releaseTag"
-          }
+          "APP_VERSION = '$appVersion'" | Set-Content -Path _app_version.py -Encoding utf8
 
+          $versionInfo = @"
+          # UTF-8
+          VSVersionInfo(
+            ffi=FixedFileInfo(
+              filevers=($major, $minor, $patch, 0),
+              prodvers=($major, $minor, $patch, 0),
+              mask=0x3f,
+              flags=0x0,
+              OS=0x40004,
+              fileType=0x1,
+              subtype=0x0,
+              date=(0, 0)
+            ),
+            kids=[
+              StringFileInfo(
+                [
+                  StringTable(
+                    '040904B0',
+                    [
+                      StringStruct('CompanyName', 'Basit Radyo'),
+                      StringStruct('FileDescription', 'Basit Radyo - Internet Radyosu'),
+                      StringStruct('FileVersion', '$version'),
+                      StringStruct('InternalName', 'Basit_Radyo'),
+                      StringStruct('LegalCopyright', 'Basit Radyo'),
+                      StringStruct('OriginalFilename', 'Basit_Radyo.exe'),
+                      StringStruct('ProductName', 'Basit Radyo'),
+                      StringStruct('ProductVersion', '$version')
+                    ]
+                  )
+                ]
+              )
+            ],
+            VarFileInfo([VarStruct('Translation', [1033, 1200])])
+          )
+          "@
+
+          $versionInfo | Set-Content -Path version_info.txt -Encoding utf8
+
+          "VERSION_DISPLAY=$appVersion" | Out-File $env:GITHUB_ENV -Append -Encoding utf8
           "ZIP_NAME=BasitRadyo-win64.zip" | Out-File $env:GITHUB_ENV -Append -Encoding utf8
-          "VERSION_DISPLAY=$releaseTag" | Out-File $env:GITHUB_ENV -Append -Encoding utf8
-          "RELEASE_TAG=$releaseTag" | Out-File $env:GITHUB_ENV -Append -Encoding utf8
 
       - name: Tek dosya EXE derle
         shell: pwsh
         run: |
-          pyinstaller --onefile --noconsole main.py
-          Move-Item dist\main.exe dist\Basit_Radyo.exe
+          pyinstaller --onefile --noconsole --version-file version_info.txt main.py
+          Move-Item dist\main.exe dist\Basit_Radyo.exe -Force
 
       - name: Paketi hazirla
         shell: pwsh
@@ -72,12 +113,11 @@ jobs:
           name: ${{ env.ZIP_NAME }}
           path: ${{ env.ZIP_NAME }}
 
-      - name: Release olustur
-        if: startsWith(github.ref, 'refs/tags/') || github.event_name == 'workflow_dispatch'
+      - name: Release paketini yayinla
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: ${{ env.RELEASE_TAG }}
-          target_commitish: main
+          tag_name: ${{ github.event.release.tag_name || github.ref_name }}
           name: Basit Radyo ${{ env.VERSION_DISPLAY }}
           files: ${{ env.ZIP_NAME }}
           generate_release_notes: true
+          fail_on_unmatched_files: true
