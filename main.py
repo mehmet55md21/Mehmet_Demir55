@@ -33,7 +33,7 @@ SETTINGS_PATH = PROFILES_DIR / "settings.ini"
 HELP_PATH = BIN_DIR / "help" / "help.htm"
 
 APP_NAME = "Basit Radyo"
-# Yeni sürüm yayınlarken yalnızca bu satırı güncelleyin.
+# Yeni sürüm yayınlarken yalnızca bu APP_VERSION satırını güncelleyin.
 APP_VERSION = "V1.3.1"
 
 GITHUB_REPO = "mehmet55md21/Mehmet_Demir55"
