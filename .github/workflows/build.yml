@@ -1,18 +1,25 @@
 name: Build Basit Radyo
 
 on:
-  push:
-    tags:
-      - "v*"
+  # Normal yayın akışı: Draft Release yayımlandığında yalnızca bir kez derle.
   release:
     types: [published]
+
+  # Gerekirse mevcut bir etiketi yeniden derlemek için elle çalıştır.
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "Derlenecek sürüm etiketi (ör. v1.3.1)"
+        required: true
+        type: string
 
 permissions:
   contents: write
 
+# Aynı etikete ait işler birbirini iptal etmesin.
 concurrency:
-  group: build-release-${{ github.ref_name }}
-  cancel-in-progress: true
+  group: build-release-${{ github.event.release.tag_name || inputs.tag || github.ref_name }}
+  cancel-in-progress: false
 
 jobs:
   build:
@@ -21,7 +28,7 @@ jobs:
       - name: Depoyu indir
         uses: actions/checkout@v4
         with:
-          ref: ${{ github.event.release.tag_name || github.ref }}
+          ref: ${{ github.event.release.tag_name || inputs.tag || github.ref }}
 
       - name: Python kur
         uses: actions/setup-python@v5
@@ -37,7 +44,7 @@ jobs:
       - name: Surum dosyalarini etiketten olustur
         shell: pwsh
         run: |
-          $tag = "${{ github.event.release.tag_name || github.ref_name }}"
+          $tag = "${{ github.event.release.tag_name || inputs.tag || github.ref_name }}"
           $match = [regex]::Match($tag, '^v(?<major>0|[1-9]\d*)\.(?<minor>0|[1-9]\d*)\.(?<patch>0|[1-9]\d*)$')
           if (-not $match.Success) {
             throw "Gecersiz surum etiketi: $tag. Beklenen bicim: v1.2.3"
@@ -116,7 +123,7 @@ jobs:
       - name: Release paketini yayinla
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: ${{ github.event.release.tag_name || github.ref_name }}
+          tag_name: ${{ github.event.release.tag_name || inputs.tag }}
           name: Basit Radyo ${{ env.VERSION_DISPLAY }}
           files: ${{ env.ZIP_NAME }}
           generate_release_notes: true
