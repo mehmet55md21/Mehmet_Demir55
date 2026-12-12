@@ -1,25 +1,26 @@
 name: Build Basit Radyo
 
 on:
-  # Kullanici NVDA GitHub eklentisinden bir Release yayimladiginda calisir.
-  release:
-    types: [published]
+  # NVDA GitHub eklentisinde yeni Release etiketi olusturuldugunda tag push tetiklenir.
+  push:
+    tags:
+      - "v*"
 
 permissions:
   contents: write
 
 concurrency:
-  group: build-basit-radyo-${{ github.event.release.tag_name }}
+  group: build-basit-radyo-${{ github.ref_name }}
   cancel-in-progress: false
 
 jobs:
   build:
     runs-on: windows-latest
     steps:
-      - name: Release etiketindeki kaynak kodunu indir
+      - name: Etiketlenen kaynak kodunu indir
         uses: actions/checkout@v4
         with:
-          ref: ${{ github.event.release.tag_name }}
+          ref: ${{ github.ref }}
 
       - name: Python kur
         uses: actions/setup-python@v5
@@ -32,36 +33,31 @@ jobs:
           python -m pip install --upgrade pip
           pip install -r requirements.txt
 
-      - name: Surumu main.py dosyasindan oku ve dogrula
+      - name: Surumu main.py dosyasindan oku ve etiketi dogrula
         shell: pwsh
         run: |
           $mainPy = Get-Content main.py -Raw
-          # V1.0 ve V1.0.1 bicimleri kabul edilir.
-          $match = [regex]::Match($mainPy, '(?m)^APP_VERSION\s*=\s*["'']V?(?<version>\d+\.\d+(?:\.\d+)?)["'']\s*$')
+          $match = [regex]::Match($mainPy, '(?m)^APP_VERSION\s*=\s*["'']V?(?<version>\d+\.\d+(?:\.\d+)? )["'']\s*$'.Replace(')? )', ')?'))
           if (-not $match.Success) {
             throw 'main.py icindeki APP_VERSION V1.0 veya V1.0.1 biciminde olmali.'
           }
 
           $version = $match.Groups['version'].Value
           $expectedTag = "v$version"
-          $releaseTag = "${{ github.event.release.tag_name }}"
-
-          if ($releaseTag -cne $expectedTag) {
-            throw "Surum etiketi yanlis. main.py APP_VERSION icin beklenen etiket '$expectedTag', yayinlanan etiket '$releaseTag'. Release'i dogru etiketle yeniden olusturun."
+          $actualTag = $env:GITHUB_REF_NAME
+          if ($actualTag -cne $expectedTag) {
+            throw "Etiket yanlis. main.py surumu icin '$expectedTag' bekleniyor; gelen etiket '$actualTag'."
           }
 
           $parts = $version.Split('.')
           $major = [int]$parts[0]
           $minor = [int]$parts[1]
           $patch = 0
-          if ($parts.Count -eq 3) {
-            $patch = [int]$parts[2]
-          }
+          if ($parts.Count -eq 3) { $patch = [int]$parts[2] }
 
           $fileVersion = "$major.$minor.$patch"
           $appVersion = "V$version"
 
-          # PyInstaller Windows kaynak dosyasi: dort bilesenli surum tuple.
           $versionInfo = @"
           # UTF-8
           VSVersionInfo(
@@ -99,10 +95,8 @@ jobs:
           "@
 
           $versionInfo | Set-Content -Path version_info.txt -Encoding utf8
-
           "VERSION_DISPLAY=$appVersion" | Out-File $env:GITHUB_ENV -Append -Encoding utf8
           "VERSION_TAG=$expectedTag" | Out-File $env:GITHUB_ENV -Append -Encoding utf8
-          "ZIP_NAME=BasitRadyo-win64.zip" | Out-File $env:GITHUB_ENV -Append -Encoding utf8
 
       - name: Tek dosya EXE derle
         shell: pwsh
@@ -119,17 +113,19 @@ jobs:
           Copy-Item bin\help release_package\bin\ -Recurse
           Compress-Archive -Path release_package\* -DestinationPath BasitRadyo-win64.zip -Force
 
-      - name: Derleme paketini Action artifact olarak yukle
+      - name: ZIP paketini Actions artefakti olarak yukle
         uses: actions/upload-artifact@v4
         with:
           name: BasitRadyo-win64
           path: BasitRadyo-win64.zip
           if-no-files-found: error
 
-      - name: ZIP dosyasini ayni Release'e ekle
+      - name: ZIP paketini Release'e ekle
         uses: softprops/action-gh-release@v2
         with:
           tag_name: ${{ env.VERSION_TAG }}
+          target_commitish: main
           name: Basit Radyo ${{ env.VERSION_DISPLAY }}
           files: BasitRadyo-win64.zip
+          generate_release_notes: true
           fail_on_unmatched_files: true
