@@ -34,6 +34,8 @@ jobs:
 
       - name: Sürümü main.py dosyasından oku ve doğrula
         shell: pwsh
+        env:
+          RELEASE_TAG: ${{ github.event.release.tag_name }}
         run: |
           $versionLine = Get-Content main.py | Where-Object { $_ -match '^APP_VERSION\s*=' } | Select-Object -First 1
           if (-not $versionLine) {
@@ -47,7 +49,7 @@ jobs:
 
           $version = $match.Groups[1].Value
           $expectedTag = "v$version"
-          $actualTag = $env:GITHUB_REF_NAME
+          $actualTag = $env:RELEASE_TAG
 
           if ($actualTag -cne $expectedTag) {
             throw "Etiket uyuşmuyor. main.py için beklenen '$expectedTag'; Release etiketi '$actualTag'."
