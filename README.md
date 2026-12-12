@@ -43,30 +43,31 @@ içindeki bağımlılıklar gerekir.
 
 ## Yeni sürüm yayınlama
 
-Her yeni sürümde bilgisayarınızda yalnızca `main.py` dosyasını geliştirin ve bu dosyadaki `APP_VERSION` satırını güncelleyin. Örneğin:
+Yeni sürüm yayınlarken yalnızca `main.py` dosyasındaki `APP_VERSION` satırını güncelleyin.
 
+Örnek:
 ```python
-APP_VERSION = "V1.0"
+APP_VERSION = "V1.0.1"
 ```
 
-Bu değişikliği GitHub deposunun `main` dalına commit ettikten sonra NVDA GitHub eklentisinde **Sürümler → Yeni sürüm** adımlarını izleyin:
+Bu değişikliği `main` dalına commit ettikten sonra NVDA GitHub eklentisinde **Sürümler → Yeni sürüm** bölümünü kullanın:
 
-1. Sürüm etiketi: `v1.0`
-2. Sürüm başlığı: `Basit Radyo V1.0` (isteğe bağlı)
+1. Sürüm etiketi: `v1.0.1` (başındaki `v` küçük harf olmalı)
+2. Sürüm başlığı: `Basit Radyo V1.0.1`
 3. Hedef dal: `main`
 4. Ön sürüm: işaretli değil
 5. Sürüm notları: isteğe bağlı
-6. Paket dosyası ekle: boş bırakın; ZIP dosyası otomatik hazırlanacak.
-7. **Sürümü yayınla** seçeneğini onaylayın.
+6. Paket dosyası ekle: boş bırakın.
+7. Sürümü yayınlayın.
 
-GitHub Actions, yayımlanan Release etiketindeki kaynak kodunu indirir ve etiketi `main.py` içindeki `APP_VERSION` ile karşılaştırır. Eşleşiyorsa Windows sürüm bilgisini otomatik üretir, tek EXE derlemesini yapar, `BasitRadyo-win64.zip` paketini oluşturur ve aynı Release'e ekler. Etiket yanlışsa derleme durur; yanlış sürüm numarasıyla paket yayımlanmaz.
+Yeni etiket oluşturulduğunda GitHub Actions otomatik tetiklenir. Etiket ile `main.py` içindeki `APP_VERSION` eşleşirse Windows EXE sürüm bilgilerini üretir, `pyinstaller --onefile --noconsole` ile tek EXE derler, gerekli BASS DLL ve yardım dosyalarını ZIP'e ekler ve `BasitRadyo-win64.zip` dosyasını aynı Release'e yükler.
 
-Sonraki örnekler:
-- `APP_VERSION = "V1.1"` → etiket `v1.1`
-- `APP_VERSION = "V1.2"` → etiket `v1.2`
-- `APP_VERSION = "V1.2.1"` → etiket `v1.2.1`
+Örnek eşleşmeler:
+- `APP_VERSION = "V1.0"` → `v1.0`
+- `APP_VERSION = "V1.1"` → `v1.1`
+- `APP_VERSION = "V1.0.1"` → `v1.0.1`
 
-`version_info.txt`, derleme sırasında otomatik oluşturulur. Başka bir dosyadaki sürüm numarasını elle değiştirmeniz gerekmez.
+Not: `v1.0` etiketi zaten kullanıldığı ve yeniden etiket push'u oluşturmadığı için, ilk yeni paket için `V1.0.1` kullanın. Sonraki her sürümde yeni, daha önce kullanılmamış bir etiket oluşturun. `version_info.txt` otomatik oluşturulur; elle değiştirilmez.
 
 ## BASS DLL'leri
 
