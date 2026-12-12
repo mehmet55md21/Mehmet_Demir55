@@ -1,26 +1,25 @@
 name: Build Basit Radyo
 
 on:
-  # NVDA GitHub eklentisinde yeni Release etiketi olusturuldugunda tag push tetiklenir.
-  push:
-    tags:
-      - "v*"
+  # NVDA GitHub eklentisinden Release yayımlanınca çalışır.
+  release:
+    types: [published, edited]
 
 permissions:
   contents: write
 
 concurrency:
-  group: build-basit-radyo-${{ github.ref_name }}
+  group: basit-radyo-release-${{ github.event.release.tag_name }}
   cancel-in-progress: false
 
 jobs:
   build:
     runs-on: windows-latest
     steps:
-      - name: Etiketlenen kaynak kodunu indir
+      - name: Release etiketindeki kaynak kodunu indir
         uses: actions/checkout@v4
         with:
-          ref: ${{ github.ref }}
+          ref: ${{ github.event.release.tag_name }}
 
       - name: Python kur
         uses: actions/setup-python@v5
@@ -28,36 +27,41 @@ jobs:
           python-version: "3.13"
           cache: pip
 
-      - name: Bagimliliklari kur
+      - name: Bağımlılıkları kur
         run: |
           python -m pip install --upgrade pip
           pip install -r requirements.txt
 
-      - name: Surumu main.py dosyasindan oku ve etiketi dogrula
+      - name: Sürümü main.py dosyasından oku ve doğrula
         shell: pwsh
         run: |
-          $mainPy = Get-Content main.py -Raw
-          $match = [regex]::Match($mainPy, '(?m)^APP_VERSION\s*=\s*["'']V?(?<version>\d+\.\d+(?:\.\d+)?)["'']\s*
-          if (-not $match.Success) {
-            throw 'main.py icindeki APP_VERSION V1.0 veya V1.0.1 biciminde olmali.'
+          $versionLine = Get-Content main.py | Where-Object { $_ -match '^APP_VERSION\s*=' } | Select-Object -First 1
+          if (-not $versionLine) {
+            throw 'main.py içinde APP_VERSION satırı bulunamadı.'
           }
 
-          $version = $match.Groups['version'].Value
+          $match = [regex]::Match($versionLine, '^APP_VERSION\s*=\s*"V?([0-9]+(\.[0-9]+){1,2})"\s*$')
+          if (-not $match.Success) {
+            throw 'APP_VERSION biçimi V1.0, V1.1 veya V1.0.1 olmalıdır.'
+          }
+
+          $version = $match.Groups[1].Value
           $expectedTag = "v$version"
           $actualTag = $env:GITHUB_REF_NAME
+
           if ($actualTag -cne $expectedTag) {
-            throw "Etiket yanlis. main.py surumu icin '$expectedTag' bekleniyor; gelen etiket '$actualTag'."
+            throw "Etiket uyuşmuyor. main.py için beklenen '$expectedTag'; Release etiketi '$actualTag'."
           }
 
           $parts = $version.Split('.')
           $major = [int]$parts[0]
           $minor = [int]$parts[1]
           $patch = 0
-          if ($parts.Count -eq 3) { $patch = [int]$parts[2] }
+          if ($parts.Count -eq 3) {
+            $patch = [int]$parts[2]
+          }
 
           $fileVersion = "$major.$minor.$patch"
-          $appVersion = "V$version"
-
           $versionInfo = @"
           # UTF-8
           VSVersionInfo(
@@ -95,8 +99,7 @@ jobs:
           "@
 
           $versionInfo | Set-Content -Path version_info.txt -Encoding utf8
-          "VERSION_DISPLAY=$appVersion" | Out-File $env:GITHUB_ENV -Append -Encoding utf8
-          "VERSION_TAG=$expectedTag" | Out-File $env:GITHUB_ENV -Append -Encoding utf8
+          "VERSION_DISPLAY=V$version" | Out-File $env:GITHUB_ENV -Append -Encoding utf8
 
       - name: Tek dosya EXE derle
         shell: pwsh
@@ -104,7 +107,7 @@ jobs:
           pyinstaller --onefile --noconsole --version-file version_info.txt main.py
           Move-Item dist\main.exe dist\Basit_Radyo.exe -Force
 
-      - name: Paketi hazirla
+      - name: ZIP paketini hazırla
         shell: pwsh
         run: |
           New-Item -ItemType Directory -Force -Path release_package\bin | Out-Null
@@ -112,112 +115,22 @@ jobs:
           Copy-Item bin\bass64 release_package\bin\ -Recurse
           Copy-Item bin\help release_package\bin\ -Recurse
           Compress-Archive -Path release_package\* -DestinationPath BasitRadyo-win64.zip -Force
+          if (-not (Test-Path BasitRadyo-win64.zip)) {
+            throw 'ZIP paketi oluşturulamadı.'
+          }
 
-      - name: ZIP paketini Actions artefakti olarak yukle
+      - name: ZIP paketini Actions artifact olarak yükle
         uses: actions/upload-artifact@v4
         with:
           name: BasitRadyo-win64
           path: BasitRadyo-win64.zip
           if-no-files-found: error
 
-      - name: ZIP paketini Release'e ekle
+      - name: ZIP paketini aynı Release kaydına ekle
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: ${{ env.VERSION_TAG }}
-          target_commitish: main
+          tag_name: ${{ github.event.release.tag_name }}
           name: Basit Radyo ${{ env.VERSION_DISPLAY }}
           files: BasitRadyo-win64.zip
-          generate_release_notes: true
-          fail_on_unmatched_files: true
-)
-          if (-not $match.Success) {
-            throw 'main.py icindeki APP_VERSION V1.0 veya V1.0.1 biciminde olmali.'
-          }
-
-          $version = $match.Groups['version'].Value
-          $expectedTag = "v$version"
-          $actualTag = $env:GITHUB_REF_NAME
-          if ($actualTag -cne $expectedTag) {
-            throw "Etiket yanlis. main.py surumu icin '$expectedTag' bekleniyor; gelen etiket '$actualTag'."
-          }
-
-          $parts = $version.Split('.')
-          $major = [int]$parts[0]
-          $minor = [int]$parts[1]
-          $patch = 0
-          if ($parts.Count -eq 3) { $patch = [int]$parts[2] }
-
-          $fileVersion = "$major.$minor.$patch"
-          $appVersion = "V$version"
-
-          $versionInfo = @"
-          # UTF-8
-          VSVersionInfo(
-            ffi=FixedFileInfo(
-              filevers=($major, $minor, $patch, 0),
-              prodvers=($major, $minor, $patch, 0),
-              mask=0x3f,
-              flags=0x0,
-              OS=0x40004,
-              fileType=0x1,
-              subtype=0x0,
-              date=(0, 0)
-            ),
-            kids=[
-              StringFileInfo(
-                [
-                  StringTable(
-                    '040904B0',
-                    [
-                      StringStruct('CompanyName', 'Basit Radyo'),
-                      StringStruct('FileDescription', 'Basit Radyo - Internet Radyosu'),
-                      StringStruct('FileVersion', '$fileVersion'),
-                      StringStruct('InternalName', 'Basit_Radyo'),
-                      StringStruct('LegalCopyright', 'Basit Radyo'),
-                      StringStruct('OriginalFilename', 'Basit_Radyo.exe'),
-                      StringStruct('ProductName', 'Basit Radyo'),
-                      StringStruct('ProductVersion', '$version')
-                    ]
-                  )
-                ]
-              )
-            ],
-            VarFileInfo([VarStruct('Translation', [1033, 1200])])
-          )
-          "@
-
-          $versionInfo | Set-Content -Path version_info.txt -Encoding utf8
-          "VERSION_DISPLAY=$appVersion" | Out-File $env:GITHUB_ENV -Append -Encoding utf8
-          "VERSION_TAG=$expectedTag" | Out-File $env:GITHUB_ENV -Append -Encoding utf8
-
-      - name: Tek dosya EXE derle
-        shell: pwsh
-        run: |
-          pyinstaller --onefile --noconsole --version-file version_info.txt main.py
-          Move-Item dist\main.exe dist\Basit_Radyo.exe -Force
-
-      - name: Paketi hazirla
-        shell: pwsh
-        run: |
-          New-Item -ItemType Directory -Force -Path release_package\bin | Out-Null
-          Copy-Item dist\Basit_Radyo.exe release_package\Basit_Radyo.exe
-          Copy-Item bin\bass64 release_package\bin\ -Recurse
-          Copy-Item bin\help release_package\bin\ -Recurse
-          Compress-Archive -Path release_package\* -DestinationPath BasitRadyo-win64.zip -Force
-
-      - name: ZIP paketini Actions artefakti olarak yukle
-        uses: actions/upload-artifact@v4
-        with:
-          name: BasitRadyo-win64
-          path: BasitRadyo-win64.zip
-          if-no-files-found: error
-
-      - name: ZIP paketini Release'e ekle
-        uses: softprops/action-gh-release@v2
-        with:
-          tag_name: ${{ env.VERSION_TAG }}
-          target_commitish: main
-          name: Basit Radyo ${{ env.VERSION_DISPLAY }}
-          files: BasitRadyo-win64.zip
-          generate_release_notes: true
+          overwrite_files: true
           fail_on_unmatched_files: true
