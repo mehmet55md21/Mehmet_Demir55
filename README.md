@@ -1,6 +1,6 @@
 # Basit Radyo
 
-Basit Radyo **V1.3.0**, sevdiğiniz radyo istasyonlarını tek bir listede
+Basit Radyo, sevdiğiniz radyo istasyonlarını tek bir listede
 toplayıp kolayca dinlemenizi sağlayan, Python ve wxPython ile geliştirilmiş
 sade bir internet radyosu uygulamasıdır.
 
@@ -40,6 +40,16 @@ bakabilirsiniz.
 - Kaynak kodundan çalıştırmak/derlemek için Python 3 ve `requirements.txt`
 içindeki bağımlılıklar gerekir.
 - BASS x64 DLL'leri (`bin/bass64/` içinde yer alır)
+
+## Yeni sürüm yayınlama
+
+Yeni sürüm yayınlarken kaynak koddaki sürüm numarasını veya `version_info.txt` dosyasını değiştirmeniz gerekmez.
+
+1. GitHub deposunda **Releases → Draft a new release** bölümünü açın.
+2. Yeni etiketi `vMAJOR.MINOR.PATCH` biçiminde oluşturun (örnek: `v1.3.1`) ve hedef olarak `main` dalını seçin.
+3. **Publish release** düğmesine basın.
+
+GitHub Actions etiketi sürümün tek kaynağı olarak kullanır; uygulama sürümünü ve Windows EXE sürüm bilgilerini otomatik üretir, uygulamayı derler ve `BasitRadyo-win64.zip` paketini ilgili Release'e ekler. Derleme başarısız olursa Release var olsa bile indirilebilir paket oluşmaz; uygulamanın güncelleme denetimi paketi olmayan sürümleri dikkate almaz.
 
 ## BASS DLL'leri
 
