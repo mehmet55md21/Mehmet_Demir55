@@ -43,13 +43,20 @@ içindeki bağımlılıklar gerekir.
 
 ## Yeni sürüm yayınlama
 
-Yeni sürüm yayınlarken kaynak koddaki sürüm numarasını veya `version_info.txt` dosyasını değiştirmeniz gerekmez.
+Yeni sürüm yayınlarken yalnızca `main.py` dosyasındaki `APP_VERSION` satırını güncelleyin. Örneğin:
 
-1. GitHub deposunda **Releases → Draft a new release** bölümünü açın.
-2. Yeni etiketi `vMAJOR.MINOR.PATCH` biçiminde oluşturun (örnek: `v1.3.1`) ve hedef olarak `main` dalını seçin.
-3. **Publish release** düğmesine basın.
+```python
+APP_VERSION = "V1.3.2"
+```
 
-GitHub Actions etiketi sürümün tek kaynağı olarak kullanır; uygulama sürümünü ve Windows EXE sürüm bilgilerini otomatik üretir, uygulamayı derler ve `BasitRadyo-win64.zip` paketini ilgili Release'e ekler. Derleme başarısız olursa Release var olsa bile indirilebilir paket oluşmaz; uygulamanın güncelleme denetimi paketi olmayan sürümleri dikkate almaz.
+1. Bu değişikliği `main` dalına kaydedin.
+2. GitHub'da **Releases → Draft a new release** bölümünü açın.
+3. Etiketi aynı sürümle oluşturun: örneğin `v1.3.2`. Hedef olarak `main` dalını seçin.
+4. **Publish release** düğmesine basın.
+
+GitHub Actions sürümü doğrudan `main.py` dosyasından okur. Uygulamanın Hakkında ekranındaki sürümü, Windows EXE dosya özelliklerini ve `version_info.txt` dosyasını otomatik oluşturur; ardından EXE'yi derleyip `BasitRadyo-win64.zip` paketini Release'e yükler. Sürüm etiketi ile `APP_VERSION` eşleşmezse derleme durur.
+
+`version_info.txt` dosyasını veya başka bir sürüm dosyasını elle düzenlemeniz gerekmez.
 
 ## BASS DLL'leri
 
