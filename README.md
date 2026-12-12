@@ -1,6 +1,6 @@
 # Basit Radyo
 
-Basit Radyo **V1.1.2**, sevdiğiniz radyo istasyonlarını tek bir listede
+Basit Radyo **V1.3.0**, sevdiğiniz radyo istasyonlarını tek bir listede
 toplayıp kolayca dinlemenizi sağlayan, Python ve wxPython ile geliştirilmiş
 sade bir internet radyosu uygulamasıdır.
 
@@ -25,18 +25,20 @@ sade bir internet radyosu uygulamasıdır.
 
 Windows için hazır sürüm: [en son sürüm (doğrudan indirme)](https://github.com/mehmet55md21/Mehmet_Demir55/releases/latest/download/BasitRadyo-win64.zip)
 
-`BasitRadyo-V1.0-win64.zip` dosyasını indirip bir klasöre çıkarın ve
-`BasitRadyo.exe` dosyasını çalıştırın. Klasördeki `bin` ve `_internal`
-klasörlerini exe ile birlikte tutun; radyo listeniz ve ayarlarınız bu
-klasörün içinde saklanır.
+`BasitRadyo-win64.zip` dosyasını indirip bir klasöre çıkarın ve
+`Basit_Radyo.exe` dosyasını çalıştırın. `bin` klasörünü EXE ile aynı
+klasörde tutun. BASS DLL'leri ve kullanım kılavuzu bu klasörde bulunur;
+radyo listeniz ve ayarlarınız da `bin` altında saklanır. Uygulama tek EXE
+olarak derlenir; ilk açılışta gerekli çalışma dosyalarını geçici klasöre çıkarır.
 
 Ayrıntılı kullanım için proje içindeki `bin/help/help.htm` dosyasına
 bakabilirsiniz.
 
 ## Gereksinimler
 
-- Python 3
-- wxPython (`pip install wxPython`)
+- Hazır Windows sürümünü çalıştırmak için Python kurulumu gerekmez.
+- Kaynak kodundan çalıştırmak/derlemek için Python 3 ve `requirements.txt`
+içindeki bağımlılıklar gerekir.
 - BASS x64 DLL'leri (`bin/bass64/` içinde yer alır)
 
 ## BASS DLL'leri
