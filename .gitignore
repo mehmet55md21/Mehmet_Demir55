@@ -15,6 +15,5 @@ Yeni Metin Belgesi.txt
 
 *.log
 
-# GitHub Actions tarafindan otomatik uretilen surum dosyalari
-_app_version.py
+# GitHub Actions tarafindan otomatik uretilen surum dosyasi
 version_info.txt
