@@ -34,7 +34,7 @@ HELP_PATH = BIN_DIR / "help" / "help.htm"
 
 APP_NAME = "Basit Radyo"
 # Yeni sürüm yayınlarken yalnızca bu APP_VERSION satırını güncelleyin.
-APP_VERSION = "V1.0"
+APP_VERSION = "V1.0.1"
 
 GITHUB_REPO = "mehmet55md21/Mehmet_Demir55"
 GITHUB_REPO_URL = f"https://github.com/{GITHUB_REPO}"
