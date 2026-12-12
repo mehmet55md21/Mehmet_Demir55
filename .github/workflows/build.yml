@@ -1,9 +1,7 @@
 name: Build Basit Radyo
 
 on:
-  # Elle çalıştırıldığında mevcut APP_VERSION üzerinden Release ve etiketi üretir.
   workflow_dispatch:
-  # Normal yayın akışı: v1.3, v1.3.1 gibi etiketler.
   push:
     tags:
       - "v*"
@@ -49,28 +47,21 @@ jobs:
             throw "Etiket sürümü ($env:GITHUB_REF_NAME), main.py sürümüyle eşleşmiyor. Beklenen: $releaseTag"
           }
 
-          # Windows dosya özelliklerinde her zaman üç bileşenli sürüm saklanır.
-          $parts = $version.Split(".")
-          $tuple = "(" + ($parts -join ", ") + ")"
-          $versionInfo = Get-Content version_info.txt -Raw
-          $versionInfo = $versionInfo -replace 'filevers=\([^)]+\)', "filevers=$tuple"
-          $versionInfo = $versionInfo -replace 'prodvers=\([^)]+\)', "prodvers=$tuple"
-          $versionInfo = $versionInfo -replace "StringStruct\('FileVersion', '[^']+'\)", "StringStruct('FileVersion', '$version')"
-          $versionInfo = $versionInfo -replace "StringStruct\('ProductVersion', '[^']+'\)", "StringStruct('ProductVersion', '$version')"
-          Set-Content version_info.txt -Value $versionInfo -NoNewline -Encoding utf8
-
           "ZIP_NAME=BasitRadyo-win64.zip" | Out-File $env:GITHUB_ENV -Append -Encoding utf8
           "VERSION_DISPLAY=$releaseTag" | Out-File $env:GITHUB_ENV -Append -Encoding utf8
           "RELEASE_TAG=$releaseTag" | Out-File $env:GITHUB_ENV -Append -Encoding utf8
 
-      - name: Derle (onedir)
-        run: python -m PyInstaller --noconfirm --clean --onedir --windowed --name Basit_Radyo --version-file version_info.txt main.py
+      - name: Tek dosya EXE derle
+        shell: pwsh
+        run: |
+          pyinstaller --onefile --noconsole main.py
+          Move-Item dist\main.exe dist\Basit_Radyo.exe
 
       - name: Paketi hazirla
         shell: pwsh
         run: |
           New-Item -ItemType Directory -Force -Path release_package\bin | Out-Null
-          Copy-Item dist\Basit_Radyo\* release_package\ -Recurse
+          Copy-Item dist\Basit_Radyo.exe release_package\Basit_Radyo.exe
           Copy-Item bin\bass64 release_package\bin\ -Recurse
           Copy-Item bin\help release_package\bin\ -Recurse
           Compress-Archive -Path release_package\* -DestinationPath $env:ZIP_NAME -Force
@@ -78,15 +69,15 @@ jobs:
       - name: Artifact yukle
         uses: actions/upload-artifact@v4
         with:
-          name: ${{ env.ZIP_NAME }}
-          path: ${{ env.ZIP_NAME }}
+          name: \${{ env.ZIP_NAME }}
+          path: \${{ env.ZIP_NAME }}
 
       - name: Release olustur
         if: startsWith(github.ref, 'refs/tags/') || github.event_name == 'workflow_dispatch'
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: ${{ env.RELEASE_TAG }}
+          tag_name: \${{ env.RELEASE_TAG }}
           target_commitish: main
-          name: Basit Radyo ${{ env.VERSION_DISPLAY }}
-          files: ${{ env.ZIP_NAME }}
+          name: Basit Radyo \${{ env.VERSION_DISPLAY }}
+          files: \${{ env.ZIP_NAME }}
           generate_release_notes: true
