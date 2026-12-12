@@ -43,16 +43,30 @@ içindeki bağımlılıklar gerekir.
 
 ## Yeni sürüm yayınlama
 
-Yeni sürüm yayınlamak için yalnızca `main.py` dosyasındaki `APP_VERSION` satırını güncelleyin. Örneğin:
+Her yeni sürümde bilgisayarınızda yalnızca `main.py` dosyasını geliştirin ve bu dosyadaki `APP_VERSION` satırını güncelleyin. Örneğin:
 
 ```python
-APP_VERSION = "V1.3.2"
+APP_VERSION = "V1.0"
 ```
 
-Bu değişikliği `main` dalına kaydettiğinizde GitHub Actions otomatik başlar. Sürümü doğrudan `main.py` dosyasından okur; Windows EXE sürüm bilgilerini üretir, uygulamayı derler, ZIP paketini hazırlar ve aynı sürüm etiketini kullanarak GitHub Release'i otomatik oluşturur veya mevcut Release'i günceller.
+Bu değişikliği GitHub deposunun `main` dalına commit ettikten sonra NVDA GitHub eklentisinde **Sürümler → Yeni sürüm** adımlarını izleyin:
 
-Yeni sürüm yayınlamak için ayrıca Release penceresi açmanız, etiket girmeniz veya Actions iş akışını elle çalıştırmanız gerekmez. `version_info.txt` dosyası da otomatik üretilir; elle düzenlenmez.
+1. Sürüm etiketi: `v1.0`
+2. Sürüm başlığı: `Basit Radyo V1.0` (isteğe bağlı)
+3. Hedef dal: `main`
+4. Ön sürüm: işaretli değil
+5. Sürüm notları: isteğe bağlı
+6. Paket dosyası ekle: boş bırakın; ZIP dosyası otomatik hazırlanacak.
+7. **Sürümü yayınla** seçeneğini onaylayın.
 
+GitHub Actions, yayımlanan Release etiketindeki kaynak kodunu indirir ve etiketi `main.py` içindeki `APP_VERSION` ile karşılaştırır. Eşleşiyorsa Windows sürüm bilgisini otomatik üretir, tek EXE derlemesini yapar, `BasitRadyo-win64.zip` paketini oluşturur ve aynı Release'e ekler. Etiket yanlışsa derleme durur; yanlış sürüm numarasıyla paket yayımlanmaz.
+
+Sonraki örnekler:
+- `APP_VERSION = "V1.1"` → etiket `v1.1`
+- `APP_VERSION = "V1.2"` → etiket `v1.2`
+- `APP_VERSION = "V1.2.1"` → etiket `v1.2.1`
+
+`version_info.txt`, derleme sırasında otomatik oluşturulur. Başka bir dosyadaki sürüm numarasını elle değiştirmeniz gerekmez.
 
 ## BASS DLL'leri
 
