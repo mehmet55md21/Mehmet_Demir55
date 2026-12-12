@@ -1,15 +1,18 @@
 name: Build Basit Radyo
 
 on:
-  release:
-    types: [published]
+  push:
+    branches:
+      - main
+    paths:
+      - main.py
   workflow_dispatch:
 
 permissions:
   contents: write
 
 concurrency:
-  group: build-basit-radyo
+  group: build-basit-radyo-${{ github.sha }}
   cancel-in-progress: false
 
 jobs:
@@ -33,7 +36,6 @@ jobs:
           pip install -r requirements.txt
 
       - name: Surumu main.py dosyasindan oku
-        id: version
         shell: pwsh
         run: |
           $mainPy = Get-Content main.py -Raw
@@ -44,13 +46,6 @@ jobs:
 
           $version = $match.Groups['version'].Value
           $tag = "v$version"
-
-          if ("${{ github.event_name }}" -eq "release") {
-            $releaseTag = "${{ github.event.release.tag_name }}"
-            if ($releaseTag -ne $tag) {
-              throw "Release etiketi ($releaseTag), main.py APP_VERSION (V$version) ile eslesmiyor. Beklenen etiket: $tag"
-            }
-          }
 
           $parts = $version.Split('.')
           $major = [int]$parts[0]
@@ -99,7 +94,6 @@ jobs:
           "VERSION_DISPLAY=$appVersion" | Out-File $env:GITHUB_ENV -Append -Encoding utf8
           "VERSION_TAG=$tag" | Out-File $env:GITHUB_ENV -Append -Encoding utf8
           "ZIP_NAME=BasitRadyo-win64.zip" | Out-File $env:GITHUB_ENV -Append -Encoding utf8
-          "version=$version" | Out-File $env:GITHUB_OUTPUT -Append -Encoding utf8
 
       - name: Tek dosya EXE derle
         shell: pwsh
@@ -119,15 +113,15 @@ jobs:
       - name: Artifact yukle
         uses: actions/upload-artifact@v4
         with:
-          name: ${{ env.ZIP_NAME }}
-          path: ${{ env.ZIP_NAME }}
+          name: BasitRadyo-win64.zip
+          path: BasitRadyo-win64.zip
 
-      - name: Release paketini yayinla
+      - name: Surumu otomatik olustur veya guncelle
         uses: softprops/action-gh-release@v2
         with:
           tag_name: ${{ env.VERSION_TAG }}
           target_commitish: main
           name: Basit Radyo ${{ env.VERSION_DISPLAY }}
-          files: ${{ env.ZIP_NAME }}
+          files: BasitRadyo-win64.zip
           generate_release_notes: true
           fail_on_unmatched_files: true
