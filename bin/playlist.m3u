@@ -1,0 +1,9 @@
+#EXTM3U
+#EXTINF:-1,Kral FM
+http://kralwmp.radyotvonline.com/kralfmmp3
+#EXTINF:-1,Kral Pop
+https://kralpop.radyotvonline.net/;
+#EXTINF:-1,TGRT FM
+https://icecasttgrt.ihlasdigitalassets.com/tgrtfm
+#EXTINF:-1,TRT FM
+https://trt.radyotvonline.net/trtfm

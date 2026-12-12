@@ -9,7 +9,6 @@ dist/
 *.spec
 
 # Kisisel veriler
-bin/playlist.m3u
 bin/profiles/
 Yeni Metin Belgesi.txt
 

@@ -35,7 +35,7 @@ HELP_PATH = BIN_DIR / "help" / "help.htm"
 
 APP_NAME = "Basit Radyo"
 # Yeni sürüm yayınlarken yalnızca bu APP_VERSION satırını güncelleyin.
-APP_VERSION = "V1.3"
+APP_VERSION = "V1.3.1"
 
 GITHUB_REPO = "mehmet55md21/Mehmet_Demir55"
 GITHUB_REPO_URL = f"https://github.com/{GITHUB_REPO}"
@@ -1959,6 +1959,78 @@ class MainFrame(wx.Frame):
         except Exception:
             pass
 
+    def _build_batch_updater_script(
+        self, staging, install_dir, zip_path, log_path
+    ):
+        lines = [
+            "@echo off",
+            f'set "OLDPID={os.getpid()}"',
+            f'set "STAGING={staging}"',
+            f'set "INSTALL={install_dir}"',
+            f'set "ZIPPATH={zip_path or ""}"',
+            f'set "LOG={log_path}"',
+            'echo [%DATE% %TIME%] Update started.>>"%LOG%"',
+            'set /a WAITED=0',
+            ":waitloop",
+            'tasklist /FI "PID eq %OLDPID%" /NH 2>NUL | findstr /C:"%OLDPID%" >NUL',
+            "if errorlevel 1 goto waited",
+            "set /a WAITED+=1",
+            "if %WAITED% GEQ 120 goto fail",
+            "ping -n 2 127.0.0.1 >NUL",
+            "goto waitloop",
+            ":waited",
+            "ping -n 2 127.0.0.1 >NUL",
+            'echo [%DATE% %TIME%] Old process exited.>>"%LOG%"',
+            'set "BACKUP=%TEMP%\\BasitRadyo-backup-%RANDOM%-%RANDOM%"',
+            'mkdir "%BACKUP%\\bin"',
+            'if exist "%INSTALL%\\Basit_Radyo.exe" copy /Y "%INSTALL%\\Basit_Radyo.exe" "%BACKUP%\\Basit_Radyo.exe" >NUL',
+            'if exist "%INSTALL%\\bin\\bass64" xcopy "%INSTALL%\\bin\\bass64" "%BACKUP%\\bin\\bass64" /E /I /Y >NUL',
+            'if exist "%INSTALL%\\bin\\help" xcopy "%INSTALL%\\bin\\help" "%BACKUP%\\bin\\help" /E /I /Y >NUL',
+            'if exist "%INSTALL%\\_internal" xcopy "%INSTALL%\\_internal" "%BACKUP%\\_internal" /E /I /Y >NUL',
+            'echo [%DATE% %TIME%] Backup done.>>"%LOG%"',
+            'set /a TRIES=0',
+            ":copyexe",
+            "set /a TRIES+=1",
+            'copy /Y "%STAGING%\\Basit_Radyo.exe" "%INSTALL%\\Basit_Radyo.exe" >NUL 2>&1',
+            "if not errorlevel 1 goto exeok",
+            "if %TRIES% GEQ 30 goto fail",
+            "ping -n 2 127.0.0.1 >NUL",
+            "goto copyexe",
+            ":exeok",
+            'echo [%DATE% %TIME%] Exe copied.>>"%LOG%"',
+            'if not exist "%STAGING%\\_internal" goto nointernal',
+            'if exist "%INSTALL%\\_internal" rmdir /s /q "%INSTALL%\\_internal"',
+            'xcopy "%STAGING%\\_internal" "%INSTALL%\\_internal" /E /I /Y >NUL',
+            "if errorlevel 2 goto fail",
+            "goto internaldone",
+            ":nointernal",
+            'if exist "%INSTALL%\\_internal" rmdir /s /q "%INSTALL%\\_internal"',
+            ":internaldone",
+            'if exist "%INSTALL%\\bin\\bass64" rmdir /s /q "%INSTALL%\\bin\\bass64"',
+            'xcopy "%STAGING%\\bin\\bass64\\*" "%INSTALL%\\bin\\bass64\\" /E /I /Y >NUL',
+            "if errorlevel 2 goto fail",
+            'if exist "%INSTALL%\\bin\\help" rmdir /s /q "%INSTALL%\\bin\\help"',
+            'xcopy "%STAGING%\\bin\\help\\*" "%INSTALL%\\bin\\help\\" /E /I /Y >NUL',
+            "if errorlevel 2 goto fail",
+            'if not exist "%INSTALL%\\Basit_Radyo.exe" goto fail',
+            'echo [%DATE% %TIME%] Files copied successfully.>>"%LOG%"',
+            'start "" /D "%INSTALL%" "%INSTALL%\\Basit_Radyo.exe"',
+            'echo [%DATE% %TIME%] New version started.>>"%LOG%"',
+            'if exist "%BACKUP%" rmdir /s /q "%BACKUP%"',
+            'if exist "%STAGING%" rmdir /s /q "%STAGING%"',
+            'if exist "%ZIPPATH%" del /f /q "%ZIPPATH%"',
+            "exit /b 0",
+            ":fail",
+            'echo [%DATE% %TIME%] Update failed, rolling back.>>"%LOG%"',
+            'if exist "%BACKUP%\\Basit_Radyo.exe" copy /Y "%BACKUP%\\Basit_Radyo.exe" "%INSTALL%\\Basit_Radyo.exe" >NUL 2>&1',
+            'if exist "%BACKUP%\\bin\\bass64" xcopy "%BACKUP%\\bin\\bass64" "%INSTALL%\\bin\\bass64" /E /I /Y >NUL',
+            'if exist "%BACKUP%\\bin\\help" xcopy "%BACKUP%\\bin\\help" "%INSTALL%\\bin\\help" /E /I /Y >NUL',
+            'if exist "%BACKUP%\\_internal" xcopy "%BACKUP%\\_internal" "%INSTALL%\\_internal" /E /I /Y >NUL',
+            'echo [%DATE% %TIME%] Rollback done.>>"%LOG%"',
+            "exit /b 1",
+        ]
+        return "\r\n".join(lines) + "\r\n"
+
     def _install_update_and_restart(self, staging_path, release_url=None):
         staging = Path(staging_path)
 
@@ -2000,230 +2072,17 @@ class MainFrame(wx.Frame):
 
         log_path = Path(tempfile.gettempdir()) / "BasitRadyo-guncelleme.log"
         script_path = (
-            Path(tempfile.gettempdir()) / f"BasitRadyoUpdater-{os.getpid()}.ps1"
+            Path(tempfile.gettempdir()) / f"BasitRadyoUpdater-{os.getpid()}.cmd"
         )
 
-        script = r"""$ErrorActionPreference = 'Stop'
-$processId = __PID__
-$staging = '__STAGING__'
-$installDir = '__INSTALL__'
-$zipPath = '__ZIP__'
-$logPath = '__LOG__'
-$backupDir = Join-Path ([System.IO.Path]::GetTempPath()) ('BasitRadyo-backup-' + [guid]::NewGuid().ToString('N'))
-$targets = @('Basit_Radyo.exe', 'bin\bass64', 'bin\help')
-$entries = @()
-$installStarted = $false
-$rollbackOk = $true
-
-function Write-UpdateLog {
-    param([string]$Message)
-    try {
-        $line = '[{0}] {1}' -f (Get-Date -Format 'yyyy-MM-dd HH:mm:ss'), $Message
-        Add-Content -LiteralPath $logPath -Value $line -Encoding UTF8
-    } catch {}
-}
-
-function Show-UpdateMessage {
-    param(
-        [string]$Message,
-        [bool]$IsError = $false
-    )
-    try {
-        Add-Type -AssemblyName System.Windows.Forms
-        $icon = [System.Windows.Forms.MessageBoxIcon]::Information
-        if ($IsError) {
-            $icon = [System.Windows.Forms.MessageBoxIcon]::Error
-        }
-        [System.Windows.Forms.MessageBox]::Show(
-            $Message,
-            'Basit Radyo - Güncelleme',
-            [System.Windows.Forms.MessageBoxButtons]::OK,
-            $icon
-        ) | Out-Null
-    } catch {
-        Write-UpdateLog ('Bildirim penceresi açılamadı: ' + $_.Exception.Message)
-    }
-}
-
-function Copy-DirectoryContents {
-    param(
-        [string]$Source,
-        [string]$Destination
-    )
-    if (-not (Test-Path -LiteralPath $Source -PathType Container)) {
-        throw ('Kaynak klasör bulunamadı: ' + $Source)
-    }
-    New-Item -ItemType Directory -Force -Path $Destination | Out-Null
-    Get-ChildItem -LiteralPath $Source -Force | ForEach-Object {
-        Copy-Item -LiteralPath $_.FullName -Destination $Destination -Recurse -Force -ErrorAction Stop
-    }
-}
-
-try {
-    New-Item -ItemType Directory -Force -Path (Split-Path -Parent $logPath) | Out-Null
-    Write-UpdateLog ('Güncelleme başladı. Kurulum klasörü: ' + $installDir)
-    Write-UpdateLog ('Paket klasörü: ' + $staging)
-
-    $deadline = (Get-Date).AddSeconds(120)
-    $runningProcess = Get-Process -Id $processId -ErrorAction SilentlyContinue
-    while ($runningProcess -and (Get-Date) -lt $deadline) {
-        Start-Sleep -Milliseconds 500
-        $runningProcess = Get-Process -Id $processId -ErrorAction SilentlyContinue
-    }
-    if ($runningProcess) {
-        throw 'Basit Radyo işlemi kapanmadı. Programı tamamen kapatıp yeniden deneyin.'
-    }
-
-    $sourceExe = Join-Path $staging 'Basit_Radyo.exe'
-    $sourceBass = Join-Path $staging 'bin\bass64'
-    $sourceHelp = Join-Path $staging 'bin\help'
-
-    if (-not (Test-Path -LiteralPath $sourceExe -PathType Leaf)) {
-        throw ('Yeni EXE bulunamadı: ' + $sourceExe)
-    }
-    if (-not (Test-Path -LiteralPath $sourceBass -PathType Container)) {
-        throw ('Yeni BASS klasörü bulunamadı: ' + $sourceBass)
-    }
-    if (-not (Test-Path -LiteralPath $sourceHelp -PathType Container)) {
-        throw ('Yeni yardım klasörü bulunamadı: ' + $sourceHelp)
-    }
-
-    New-Item -ItemType Directory -Force -Path $backupDir | Out-Null
-
-    foreach ($relative in $targets) {
-        $destination = Join-Path $installDir $relative
-        $backup = Join-Path $backupDir $relative
-        $hadOriginal = Test-Path -LiteralPath $destination
-        $entries += [pscustomobject]@{
-            Relative = $relative
-            HadOriginal = $hadOriginal
-        }
-
-        if ($hadOriginal) {
-            New-Item -ItemType Directory -Force -Path (Split-Path -Parent $backup) | Out-Null
-            if (Test-Path -LiteralPath $destination -PathType Container) {
-                Copy-DirectoryContents -Source $destination -Destination $backup
-            } else {
-                Copy-Item -LiteralPath $destination -Destination $backup -Force -ErrorAction Stop
-            }
-        }
-    }
-
-    $installStarted = $true
-    Write-UpdateLog 'Eski dosyaların yedeği alındı; yeni dosyalar kopyalanıyor.'
-
-    $destinationExe = Join-Path $installDir 'Basit_Radyo.exe'
-    Copy-Item -LiteralPath $sourceExe -Destination $destinationExe -Force -ErrorAction Stop
-
-    $destinationBass = Join-Path $installDir 'bin\bass64'
-    if (Test-Path -LiteralPath $destinationBass) {
-        Remove-Item -LiteralPath $destinationBass -Recurse -Force -ErrorAction Stop
-    }
-    Copy-DirectoryContents -Source $sourceBass -Destination $destinationBass
-
-    $destinationHelp = Join-Path $installDir 'bin\help'
-    if (Test-Path -LiteralPath $destinationHelp) {
-        Remove-Item -LiteralPath $destinationHelp -Recurse -Force -ErrorAction Stop
-    }
-    Copy-DirectoryContents -Source $sourceHelp -Destination $destinationHelp
-
-    if (-not (Test-Path -LiteralPath $destinationExe -PathType Leaf)) {
-        throw 'Yeni EXE kurulum klasöründe bulunamadı.'
-    }
-
-    Write-UpdateLog 'Dosyalar başarıyla kopyalandı.'
-    Start-Process -FilePath $destinationExe -WorkingDirectory $installDir -ErrorAction Stop
-    Write-UpdateLog 'Yeni sürüm başlatıldı.'
-
-    try {
-        Remove-Item -LiteralPath $backupDir -Recurse -Force -ErrorAction SilentlyContinue
-        Remove-Item -LiteralPath $staging -Recurse -Force -ErrorAction SilentlyContinue
-        if ($zipPath -and (Test-Path -LiteralPath $zipPath)) {
-            Remove-Item -LiteralPath $zipPath -Force -ErrorAction SilentlyContinue
-        }
-    } catch {
-        Write-UpdateLog ('Geçici dosyalar temizlenemedi: ' + $_.Exception.Message)
-    }
-
-    Show-UpdateMessage ('Güncelleme başarıyla kuruldu ve yeni sürüm başlatıldı.' + [Environment]::NewLine + 'Günlük dosyası: ' + $logPath)
-} catch {
-    $failureMessage = $_.Exception.Message
-    Write-UpdateLog ('GÜNCELLEME HATASI: ' + $failureMessage)
-
-    if ($installStarted) {
-        Write-UpdateLog 'Önceki dosyalar geri yükleniyor.'
-        foreach ($entry in $entries) {
-            $destination = Join-Path $installDir $entry.Relative
-            $backup = Join-Path $backupDir $entry.Relative
-            try {
-                if (Test-Path -LiteralPath $destination) {
-                    Remove-Item -LiteralPath $destination -Recurse -Force -ErrorAction Stop
-                }
-                if ($entry.HadOriginal) {
-                    if (-not (Test-Path -LiteralPath $backup)) {
-                        throw ('Yedek dosya bulunamadı: ' + $backup)
-                    }
-                    New-Item -ItemType Directory -Force -Path (Split-Path -Parent $destination) | Out-Null
-                    if (Test-Path -LiteralPath $backup -PathType Container) {
-                        Copy-DirectoryContents -Source $backup -Destination $destination
-                    } else {
-                        Copy-Item -LiteralPath $backup -Destination $destination -Force -ErrorAction Stop
-                    }
-                }
-            } catch {
-                $rollbackOk = $false
-                Write-UpdateLog ('GERİ YÜKLEME HATASI (' + $entry.Relative + '): ' + $_.Exception.Message)
-            }
-        }
-    }
-
-    if ($rollbackOk) {
-        $message = 'Güncelleme kurulamadı: ' + $failureMessage + [Environment]::NewLine +
-                   'Önceki dosyalar korundu veya geri yüklendi.'
-        if ($installStarted) {
-            try {
-                Remove-Item -LiteralPath $backupDir -Recurse -Force -ErrorAction SilentlyContinue
-            } catch {}
-        }
-    } else {
-        $message = 'Güncelleme kurulamadı ve eski dosyaların tümü geri yüklenemedi.' + [Environment]::NewLine +
-                   'Yedek klasör: ' + $backupDir + [Environment]::NewLine +
-                   'Hata: ' + $failureMessage
-    }
-    $message += [Environment]::NewLine + 'Ayrıntılar: ' + $logPath
-    Show-UpdateMessage -Message $message -IsError $true
-}
-
-try {
-    Remove-Item -LiteralPath $PSCommandPath -Force -ErrorAction SilentlyContinue
-} catch {}
-"""
-
-        def ps_quote(value):
-            return str(value).replace("'", "''")
-
-        script = (
-            script.replace("__PID__", str(os.getpid()))
-            .replace("__STAGING__", ps_quote(staging))
-            .replace("__INSTALL__", ps_quote(install_dir))
-            .replace(
-                "__ZIP__",
-                ps_quote(self._update_zip_path) if self._update_zip_path else "",
-            )
-            .replace("__LOG__", ps_quote(log_path))
+        script = self._build_batch_updater_script(
+            staging, install_dir, self._update_zip_path, log_path
         )
 
         try:
-            script_path.write_text(script, encoding="utf-8-sig")
+            script_path.write_text(script, encoding="utf-8", newline="\r\n")
             subprocess.Popen(
-                [
-                    "powershell.exe",
-                    "-NoProfile",
-                    "-ExecutionPolicy",
-                    "Bypass",
-                    "-File",
-                    str(script_path),
-                ],
+                ["cmd.exe", "/c", str(script_path)],
                 creationflags=subprocess.DETACHED_PROCESS
                 | subprocess.CREATE_NO_WINDOW,
                 close_fds=True,
@@ -3642,6 +3501,14 @@ try {
 
 
 if __name__ == "__main__":
+    for _pattern in ("BasitRadyoUpdater-*.cmd", "BasitRadyoUpdater-*.ps1"):
+        for _old_updater in Path(tempfile.gettempdir()).glob(_pattern):
+            try:
+                if _old_updater.stat().st_mtime < time.time() - 3600:
+                    _old_updater.unlink()
+            except OSError:
+                pass
+
     app = wx.App(False)
     frame = MainFrame()
     frame.Show()
