@@ -45,8 +45,8 @@ jobs:
           $version = $match.Groups['version'].Value
           $tag = "v$version"
 
-          if (" \${{ github.event_name }}" -eq "release") {
-            $releaseTag = "\${{ github.event.release.tag_name }}"
+          if ("${{ github.event_name }}" -eq "release") {
+            $releaseTag = "${{ github.event.release.tag_name }}"
             if ($releaseTag -ne $tag) {
               throw "Release etiketi ($releaseTag), main.py APP_VERSION (V$version) ile eslesmiyor. Beklenen etiket: $tag"
             }
@@ -121,15 +121,15 @@ jobs:
       - name: Artifact yukle
         uses: actions/upload-artifact@v4
         with:
-          name: \${{ env.ZIP_NAME }}
-          path: \${{ env.ZIP_NAME }}
+          name: ${{ env.ZIP_NAME }}
+          path: ${{ env.ZIP_NAME }}
 
       - name: Release paketini yayinla
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: \${{ env.VERSION_TAG }}
+          tag_name: ${{ env.VERSION_TAG }}
           target_commitish: main
-          name: Basit Radyo \${{ env.VERSION_DISPLAY }}
-          files: \${{ env.ZIP_NAME }}
+          name: Basit Radyo ${{ env.VERSION_DISPLAY }}
+          files: ${{ env.ZIP_NAME }}
           generate_release_notes: true
           fail_on_unmatched_files: true
