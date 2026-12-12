@@ -208,7 +208,6 @@ def download_update_package(url, dest_zip, progress_callback=None, cancel_event=
 
         required_items = (
             ("Basit_Radyo.exe", staging_dir / "Basit_Radyo.exe", "file"),
-            ("_internal", staging_dir / "_internal", "directory"),
             ("bin/bass64", staging_dir / "bin" / "bass64", "directory"),
             ("bin/help", staging_dir / "bin" / "help", "directory"),
         )
@@ -1949,7 +1948,6 @@ class MainFrame(wx.Frame):
         install_dir = Path(sys.executable).resolve().parent
         required_items = (
             ("Basit_Radyo.exe", staging / "Basit_Radyo.exe", "file"),
-            ("_internal", staging / "_internal", "directory"),
             ("bin/bass64", staging / "bin" / "bass64", "directory"),
             ("bin/help", staging / "bin" / "help", "directory"),
         )
@@ -1982,7 +1980,7 @@ $installDir = '__INSTALL__'
 $zipPath = '__ZIP__'
 $logPath = '__LOG__'
 $backupDir = Join-Path ([System.IO.Path]::GetTempPath()) ('BasitRadyo-backup-' + [guid]::NewGuid().ToString('N'))
-$targets = @('Basit_Radyo.exe', '_internal', 'bin\bass64', 'bin\help')
+$targets = @('Basit_Radyo.exe', 'bin\bass64', 'bin\help')
 $entries = @()
 $installStarted = $false
 $rollbackOk = $true
@@ -2047,15 +2045,11 @@ try {
     }
 
     $sourceExe = Join-Path $staging 'Basit_Radyo.exe'
-    $sourceInternal = Join-Path $staging '_internal'
     $sourceBass = Join-Path $staging 'bin\bass64'
     $sourceHelp = Join-Path $staging 'bin\help'
 
     if (-not (Test-Path -LiteralPath $sourceExe -PathType Leaf)) {
         throw ('Yeni EXE bulunamadı: ' + $sourceExe)
-    }
-    if (-not (Test-Path -LiteralPath $sourceInternal -PathType Container)) {
-        throw ('Yeni _internal klasörü bulunamadı: ' + $sourceInternal)
     }
     if (-not (Test-Path -LiteralPath $sourceBass -PathType Container)) {
         throw ('Yeni BASS klasörü bulunamadı: ' + $sourceBass)
@@ -2091,12 +2085,6 @@ try {
     $destinationExe = Join-Path $installDir 'Basit_Radyo.exe'
     Copy-Item -LiteralPath $sourceExe -Destination $destinationExe -Force -ErrorAction Stop
 
-    $destinationInternal = Join-Path $installDir '_internal'
-    if (Test-Path -LiteralPath $destinationInternal) {
-        Remove-Item -LiteralPath $destinationInternal -Recurse -Force -ErrorAction Stop
-    }
-    Copy-DirectoryContents -Source $sourceInternal -Destination $destinationInternal
-
     $destinationBass = Join-Path $installDir 'bin\bass64'
     if (Test-Path -LiteralPath $destinationBass) {
         Remove-Item -LiteralPath $destinationBass -Recurse -Force -ErrorAction Stop
@@ -2111,9 +2099,6 @@ try {
 
     if (-not (Test-Path -LiteralPath $destinationExe -PathType Leaf)) {
         throw 'Yeni EXE kurulum klasöründe bulunamadı.'
-    }
-    if (-not (Test-Path -LiteralPath $destinationInternal -PathType Container)) {
-        throw 'Yeni _internal klasörü kurulum klasöründe bulunamadı.'
     }
 
     Write-UpdateLog 'Dosyalar başarıyla kopyalandı.'
