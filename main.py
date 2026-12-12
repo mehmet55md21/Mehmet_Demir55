@@ -1,5 +1,6 @@
 import configparser
 import ctypes
+import hashlib
 import json
 import os
 import random
@@ -34,10 +35,13 @@ HELP_PATH = BIN_DIR / "help" / "help.htm"
 
 APP_NAME = "Basit Radyo"
 # Yeni sürüm yayınlarken yalnızca bu APP_VERSION satırını güncelleyin.
-APP_VERSION = "V1.2"
+APP_VERSION = "V1.3"
 
 GITHUB_REPO = "mehmet55md21/Mehmet_Demir55"
 GITHUB_REPO_URL = f"https://github.com/{GITHUB_REPO}"
+SHARED_PLAYLIST_URL = (
+    f"https://raw.githubusercontent.com/{GITHUB_REPO}/main/bin/playlist.m3u"
+)
 
 
 def parse_version(text):
@@ -700,6 +704,17 @@ class AyarlarDialog(wx.Dialog):
         general_sizer.Add(
             self.show_metadata_checkbox, 0, wx.LEFT | wx.RIGHT | wx.BOTTOM, 12
         )
+
+        self.sync_playlist_checkbox = wx.CheckBox(
+            self.general_panel,
+            label="Playlist'i otomatik senkronize et",
+        )
+        self.sync_playlist_checkbox.SetValue(
+            bool(getattr(parent, "sync_playlist", True))
+        )
+        general_sizer.Add(
+            self.sync_playlist_checkbox, 0, wx.LEFT | wx.RIGHT | wx.BOTTOM, 12
+        )
         self.general_panel.SetSizer(general_sizer)
 
         self.updates_panel = wx.Panel(self)
@@ -770,6 +785,11 @@ class AyarlarDialog(wx.Dialog):
             self.on_show_metadata_toggled,
             id=self.show_metadata_checkbox.GetId(),
         )
+        self.Bind(
+            wx.EVT_CHECKBOX,
+            self.on_sync_playlist_toggled,
+            id=self.sync_playlist_checkbox.GetId(),
+        )
         self.Bind(wx.EVT_BUTTON, self.on_close, id=self.close_id)
         self.SetEscapeId(self.close_button.GetId())
 
@@ -819,6 +839,12 @@ class AyarlarDialog(wx.Dialog):
             )
             parent.save_settings()
             parent._update_now_playing_display()
+
+    def on_sync_playlist_toggled(self, event):
+        parent = self.GetParent()
+        if parent is not None and hasattr(parent, "save_settings"):
+            parent.sync_playlist = self.sync_playlist_checkbox.GetValue()
+            parent.save_settings()
 
     def on_close(self, event):
         self.EndModal(wx.ID_CANCEL)
@@ -1524,6 +1550,9 @@ class MainFrame(wx.Frame):
         self.check_updates_on_startup = True
         self.play_last_on_startup = True
         self.show_now_playing_metadata = True
+        self.sync_playlist = True
+        self._sync_in_progress = False
+        self.last_sync_hash = ""
         self.last_played_name = ""
         self.last_played_url = ""
         self.sort_criterion = DEFAULT_SORT_CRITERION
@@ -2648,15 +2677,9 @@ try {
             self.save_playlist()
         return index
 
-    def load_playlist(self):
-        if not self.playlist_path.exists():
-            return
-
-        try:
-            text = self.playlist_path.read_text(encoding="utf-8", errors="replace")
-        except OSError:
-            return
-
+    @staticmethod
+    def parse_m3u_text(text):
+        radios = []
         pending_name = None
         for raw_line in text.splitlines():
             line = raw_line.strip()
@@ -2669,14 +2692,27 @@ try {
             if line.startswith("#"):
                 continue
 
+            radios.append({"name": pending_name or line, "url": line})
+            pending_name = None
+        return radios
+
+    def load_playlist(self):
+        if not self.playlist_path.exists():
+            return
+
+        try:
+            text = self.playlist_path.read_text(encoding="utf-8", errors="replace")
+        except OSError:
+            return
+
+        for radio_data in self.parse_m3u_text(text):
             self.add_radio(
-                pending_name or line,
-                line,
+                radio_data["name"],
+                radio_data["url"],
                 save=False,
                 insert_sorted=not self.manual_order,
                 warn_duplicate=False,
             )
-            pending_name = None
 
     def save_playlist(self):
         lines = ["#EXTM3U"]
@@ -2696,6 +2732,107 @@ try {
                 wx.OK | wx.ICON_ERROR,
                 self,
             )
+
+    def _find_new_shared_radios(self, shared_radios):
+        existing_keys = {
+            normalize_stream_url(radio["url"]) for radio in self.radios
+        }
+        added = []
+        for radio in shared_radios:
+            if not radio.get("url"):
+                continue
+            key = normalize_stream_url(radio["url"])
+            if key in existing_keys:
+                continue
+            existing_keys.add(key)
+            added.append({"name": radio["name"], "url": radio["url"]})
+        return added
+
+    def merge_shared_playlist(self, shared_radios):
+        added = self._find_new_shared_radios(shared_radios)
+
+        if not added:
+            return 0
+
+        current_radio, selected_radio = self._capture_current_and_selected()
+        self.radios.extend(added)
+
+        if self.sort_criterion != "custom":
+            self.radios.sort(
+                key=self._radio_sort_key,
+                reverse=self.sort_criterion.endswith("_desc"),
+            )
+
+        if current_radio is not None:
+            self.current_index = self._find_radio_index(current_radio)
+
+        self.refresh_list()
+        if selected_radio is not None:
+            selected_index = self._find_radio_index(selected_radio)
+            if selected_index >= 0:
+                self.select_radio(selected_index)
+
+        self.save_playlist()
+        return len(added)
+
+    def sync_shared_playlist(self):
+        if not self.sync_playlist or self._sync_in_progress:
+            return
+
+        self._sync_in_progress = True
+        threading.Thread(target=self._sync_playlist_worker, daemon=True).start()
+
+    def _sync_playlist_worker(self):
+        try:
+            request = urllib.request.Request(
+                SHARED_PLAYLIST_URL,
+                headers={"User-Agent": "BasitRadyo/1.0"},
+            )
+            with urllib.request.urlopen(request, timeout=15) as response:
+                text = response.read().decode("utf-8", errors="replace")
+        except Exception:
+            text = None
+
+        wx.CallAfter(self._finish_sync_shared_playlist, text)
+
+    def _finish_sync_shared_playlist(self, text):
+        self._sync_in_progress = False
+        if not self.sync_playlist or text is None:
+            return
+
+        central_hash = hashlib.sha256(text.encode("utf-8")).hexdigest()
+        shared_radios = self.parse_m3u_text(text)
+        new_radios = self._find_new_shared_radios(shared_radios)
+
+        if not new_radios:
+            if central_hash != self.last_sync_hash:
+                self.last_sync_hash = central_hash
+                self.save_settings()
+            return
+
+        if central_hash == self.last_sync_hash:
+            return
+
+        preview_names = [radio["name"] for radio in new_radios[:10]]
+        preview_text = "\n".join(f"- {name}" for name in preview_names)
+        if len(new_radios) > 10:
+            preview_text += f"\n... ve {len(new_radios) - 10} radyo daha"
+
+        answer = wx.MessageBox(
+            f"Güncel merkezi playlistte {len(new_radios)} yeni radyo bulundu:\n\n"
+            f"{preview_text}\n\n"
+            "Yalnızca yeni radyolar eklenecek; listenizdeki mevcut "
+            "radyolar silinmeyecek ve değişmeyecektir.\n\n"
+            "Yeni radyolar eklensin mi?",
+            "Playlist Senkronu",
+            wx.YES_NO | wx.ICON_INFORMATION,
+            self,
+        )
+
+        self.last_sync_hash = central_hash
+        if answer in (wx.YES, wx.ID_YES):
+            self.merge_shared_playlist(shared_radios)
+        self.save_settings()
 
     def load_settings(self):
         if not self.settings_path.exists():
@@ -2747,6 +2884,19 @@ try {
         except (TypeError, ValueError):
             pass
 
+        try:
+            self.sync_playlist = parser.getboolean(
+                "Genel",
+                "sync_playlist",
+                fallback=self.sync_playlist,
+            )
+        except (TypeError, ValueError):
+            pass
+
+        self.last_sync_hash = parser.get(
+            "Genel", "last_sync_hash", fallback=""
+        )
+
         self.last_played_name = parser.get(
             "Genel", "last_played_name", fallback=""
         )
@@ -2790,6 +2940,8 @@ try {
             "show_now_playing_metadata": str(
                 self.show_now_playing_metadata
             ).lower(),
+            "sync_playlist": str(self.sync_playlist).lower(),
+            "last_sync_hash": self.last_sync_hash,
             "last_played_name": self.last_played_name,
             "last_played_url": self.last_played_url,
             "sort_criterion": self.sort_criterion,
@@ -3493,6 +3645,8 @@ if __name__ == "__main__":
     app = wx.App(False)
     frame = MainFrame()
     frame.Show()
+    if frame.sync_playlist:
+        wx.CallLater(500, frame.sync_shared_playlist)
     if frame.check_updates_on_startup:
         wx.CallLater(800, lambda: frame.on_check_updates(automatic=True))
     if frame.play_last_on_startup:
